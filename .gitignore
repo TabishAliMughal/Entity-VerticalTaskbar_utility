@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+artifacts/
+publish/
+*.msi
+Output/
+*.pfx
+.env
+.env.*
+!.env.example
+Thumbs.db
