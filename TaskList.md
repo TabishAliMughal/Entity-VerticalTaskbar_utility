@@ -98,8 +98,8 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Scope:** architecture section 10. Feature definitions table (from the verified inventory), read/apply/save-original/restore (original and Windows default), consent, registry change watcher, status per feature (available, unavailable, blocked), behaviour-based capability detection (`NativePositionSupported`), unit tests with a fake registry.
 - **Done when:** a feature can be read, applied, externally changed and restored; failed checks mark Unavailable and never write.
 
-### 18. [ ] Coexistence detector (ExplorerPatcher, StartAllBack, Windhawk, Start11)
-- **Status (2026-12-11):** Detector in `Core/Planner.cs` + `Services/System.cs` probe; unit tests pass. On-PC confirmation with ExplorerPatcher pending (not exercised in a UI run).
+### 18. [x] Coexistence detector (ExplorerPatcher, StartAllBack, Windhawk, Start11)
+- **Status (2026-12-11):** Detector in `Core/Planner.cs` + `Services/System.cs` probe; unit tests pass. Confirmed on this PC: the settings window (`--smoke-ui`) reports ExplorerPatcher and lists the blocked options (`docs/screenshots/settings-general.png`).
 - **Agent:** backend-dotnet
 - **Depends on:** 10, 15
 - **Scope:** architecture section 12. Detection by process, loaded modules and registry markers; the list of affected options; warning content; blocked statuses. Never write those tools' keys.
@@ -159,7 +159,7 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 ## Settings UI and shell integration
 
 ### 26. [x] Settings window: monitor list and feature-row framework
-- **Status (2026-12-11):** `SettingsWindow` + `FeatureRow` (bool/enum/int/colour rows, status chip, reset, search, group restore, identify, unplugged monitors). Opened without crash; interactive pass pending.
+- **Status (2026-12-11):** `SettingsWindow` + `FeatureRow` (bool/enum/int/colour rows, status chip, reset, search, group restore, identify, unplugged monitors). Opened and rendered via `--smoke-ui`; interactive pass pending.
 - **Agent:** backend-dotnet
 - **Depends on:** 17, 24
 - **Scope:** PRD section 7. Global and per-monitor pages, identify button, group headers with "Restore group", generic option row (checkbox "Let Entity manage this", value control, scope badge, status chip, reset, tooltip), search box, consent dialog, live preview, light/dark follows system. Option groups register rows from the feature table.
@@ -276,7 +276,7 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 ## Distribution (GitHub only)
 
 ### 42. [ ] Installer (Inno Setup, per-user, x64 and ARM64)
-- **Status (2026-12-11):** `installer/EntityVerticalTaskbar.iss` written and compiled (see release notes); install/uninstall on clean VMs pending.
+- **Status (2026-12-11):** `installer/EntityVerticalTaskbar.iss` written and compiled (77 s, Inno Setup 6.7.3 at `E:\dev\InnoSetup`). Silent install and uninstall (with `--restore`) verified on this x64 PC with a debug build: files removed, Uninstall and Run keys gone, Advanced/Personalize registry hashes and explorer PID unchanged. Clean VMs and ARM64 pending.
 - **Agent:** backend-dotnet
 - **Depends on:** 9, 27
 - **Scope:** `installer/` script, per-user install, optional autostart task, uninstall hook (`--restore`, offer to keep settings), version `YY.MM.DD`, app id `EntityCorporation.VerticalTaskbar`, icon from `Branding/`.
