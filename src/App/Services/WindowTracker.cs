@@ -13,6 +13,7 @@ public sealed class TrackedWindow(nint hwnd) : INotifyPropertyChanged
 {
     string _title = ""; ImageSource? _icon; bool _active, _flashing, _min; nint _monitor;
     public nint Hwnd { get; } = hwnd;
+    public string? ExePath { get; set; }
     public string Title { get => _title; set => Set(ref _title, value, nameof(Title)); }
     public ImageSource? Icon { get => _icon; set => Set(ref _icon, value, nameof(Icon)); }
     public bool Active { get => _active; set => Set(ref _active, value, nameof(Active)); }
@@ -78,7 +79,7 @@ public sealed class WindowTracker : IDisposable
         foreach (var h in found)
         {
             var tw = Windows.FirstOrDefault(w => w.Hwnd == h);
-            if (tw is null) { tw = new TrackedWindow(h) { Icon = LoadIcon(h) }; Windows.Add(tw); }
+            if (tw is null) { tw = new TrackedWindow(h) { Icon = LoadIcon(h), ExePath = NativeEx.ExePathOf(h) }; Windows.Add(tw); }
             tw.Title = Native.Text(h);
             tw.Active = h == fg;
             tw.Minimized = Native.IsIconic(h);

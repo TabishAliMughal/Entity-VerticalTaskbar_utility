@@ -24,6 +24,7 @@ public sealed class Coordinator : IDisposable
     public RegistryWatcher Watcher { get; } = new();
     public IReadOnlyList<DetectedTool> Tools { get; private set; } = [];
     public List<MonitorInfo> Monitors { get; private set; } = [];
+    public IEnumerable<AppBarWindow> Bars => _bars.Values.Select(b => b.Bar);
     public bool Paused { get; private set; }
     public string? SmokeMonitor { get; set; }
     public event Action? Updated;

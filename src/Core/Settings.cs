@@ -14,6 +14,7 @@ public sealed class MonitorProfile
 {
     public string Name { get; set; } = "";
     public Dictionary<string, FeatureState> Features { get; set; } = new();
+    public List<string> Pinned { get; set; } = new();
 }
 
 public sealed class AppSettings

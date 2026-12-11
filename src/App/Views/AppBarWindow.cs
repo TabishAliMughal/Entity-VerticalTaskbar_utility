@@ -6,6 +6,8 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using EntityVerticalTaskbar.App.Interop;
 using EntityVerticalTaskbar.App.Services;
@@ -27,6 +29,13 @@ public sealed class AppBarWindow : Window
     readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(20) };
     readonly DispatcherTimer _hideTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     HwndSource? _src;
+    readonly ThumbnailPopup _pop = new();
+    readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    readonly HashSet<nint> _seen = [];
+    readonly Dictionary<string, ImageSource?> _pinIcons = new(StringComparer.OrdinalIgnoreCase);
+    List<LayoutEntry> _slots = [];
+    TrackedWindow? _hoverWin; FrameworkElement? _hoverBtn;
+    int _hotkeyCount;
     bool _registered, _autoHide, _hidden, _fullscreen;
     RECT _shown;
 
@@ -47,6 +56,8 @@ public sealed class AppBarWindow : Window
         _buttons = new StackPanel { Orientation = cfg.Vertical ? Orientation.Vertical : Orientation.Horizontal };
         Content = _root;
         BuildContent();
+        _hoverTimer.Tick += (_, _) => ShowHover();
+        _root.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2 && !OnButton(e.OriginalSource as DependencyObject)) DoubleClick(); };
         _tracker.Windows.CollectionChanged += OnWindows;
         _tracker.Changed += Rebuild;
         Loaded += (_, _) => { Rebuild(); };
@@ -123,9 +134,45 @@ public sealed class AppBarWindow : Window
     void Rebuild()
     {
         var mine = Mine.ToList();
+        _slots = _cfg.PinnedPaths.Count > 0
+            ? PinnedLayout.Merge(_cfg.PinnedPaths, mine.Select(w => new RunningApp(w.Hwnd, w.ExePath)).ToList())
+            : mine.Select(w => new LayoutEntry(null, w.Hwnd)).ToList();
         _buttons.Children.Clear();
-        foreach (var w in mine) _buttons.Children.Add(MakeButton(w));
+        foreach (var e in _slots)
+        {
+            var w = e.WindowId is long id ? mine.First(x => x.Hwnd == (nint)id) : null;
+            _buttons.Children.Add(w is not null ? MakeButton(w) : MakeLauncher(e.PinnedPath!));
+        }
+        _seen.Clear(); foreach (var w in mine) _seen.Add(w.Hwnd);
         _root.Background = Fill(_tracker.Windows.Any(w => w.Monitor == _mon.Handle && !w.Minimized && Native.IsZoomed(w.Hwnd)));
+    }
+
+    ImageSource? PinIcon(string path)
+    {
+        if (_pinIcons.TryGetValue(path, out var c)) return c;
+        ImageSource? src = null;
+        try
+        {
+            using var ic = System.Drawing.Icon.ExtractAssociatedIcon(path);
+            if (ic is not null) { var bs = Imaging.CreateBitmapSourceFromHIcon(ic.Handle, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); bs.Freeze(); src = bs; }
+        }
+        catch (Exception e) when (e is ArgumentException or IOException) { }
+        return _pinIcons[path] = src;
+    }
+
+    UIElement MakeLauncher(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var b = new Button { Content = new Image { Source = PinIcon(path), Width = _cfg.IconSize, Height = _cfg.IconSize }, ToolTip = $"Launch {name}", Focusable = false, Margin = new Thickness(_cfg.Spacing / 2.0), Padding = new Thickness(6), Background = Brushes.Transparent, BorderThickness = new Thickness(0) };
+        AutomationProperties.SetName(b, $"Launch {name}");
+        b.Click += (_, _) => Launch(path);
+        return b;
+    }
+
+    static void Launch(string path)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or FileNotFoundException) { }
     }
 
     UIElement MakeButton(TrackedWindow w)
@@ -155,7 +202,74 @@ public sealed class AppBarWindow : Window
                 menu.Items.Add(mv);
             }
         b.ContextMenu = menu;
+        b.MouseEnter += (_, _) => { if (_cfg.Thumbnails) { _hoverWin = w; _hoverBtn = b; _hoverTimer.Stop(); _hoverTimer.Start(); } };
+        b.MouseLeave += (_, _) => { _hoverTimer.Stop(); _pop.Hide2(); };
+        if (_cfg.IconAnim && !_seen.Contains(w.Hwnd)) Animate(b);
         return b;
+    }
+
+    void Animate(FrameworkElement b)
+    {
+        var slide = _cfg.Edge switch { Edge.Bottom => (0.0, 14.0), Edge.Top => (0.0, -14.0), Edge.Left => (-14.0, 0.0), _ => (14.0, 0.0) };
+        var t = new TranslateTransform(slide.Item1, slide.Item2);
+        b.RenderTransform = t; b.Opacity = 0;
+        var d = new Duration(TimeSpan.FromMilliseconds(220));
+        b.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, d));
+        t.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(slide.Item1, 0, d) { EasingFunction = new CubicEase() });
+        t.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(slide.Item2, 0, d) { EasingFunction = new CubicEase() });
+    }
+
+    void ShowHover()
+    {
+        _hoverTimer.Stop();
+        if (_hoverWin is null || _hoverBtn is null || !_hoverBtn.IsMouseOver) return;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var tl = _hoverBtn.PointToScreen(new Point(0, 0));
+        var r = new RECT { Left = (int)tl.X, Top = (int)tl.Y, Right = (int)(tl.X + _hoverBtn.ActualWidth * dpi.DpiScaleX), Bottom = (int)(tl.Y + _hoverBtn.ActualHeight * dpi.DpiScaleY) };
+        _pop.ShowFor(_hoverWin.Hwnd, _cfg.Edge, r, _mon.Bounds);
+    }
+
+    void ActivateSlot(int index)
+    {
+        if (index >= _slots.Count) return;
+        var e = _slots[index];
+        if (e.WindowId is long id) { var w = _tracker.Windows.FirstOrDefault(x => x.Hwnd == (nint)id); if (w is not null) WindowTracker.Activate(w); }
+        else Launch(e.PinnedPath!);
+    }
+
+    void RegisterHotkeys(nint h)
+    {
+        if (!_cfg.Hotkeys) return;
+        for (var d = 1; d <= 9; d++) if (NativeEx.RegisterHotKey(h, 100 + d, 0x1 | 0x2 | 0x4000, (uint)(0x30 + d))) _hotkeyCount++;
+    }
+
+    static bool OnButton(DependencyObject? o)
+    {
+        for (; o is not null; o = o is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(o) : LogicalTreeHelper.GetParent(o)) if (o is System.Windows.Controls.Primitives.ButtonBase) return true;
+        return false;
+    }
+
+    void DoubleClick()
+    {
+        switch (_cfg.DoubleClick)
+        {
+            case DoubleClickAction.ShowDesktop: Key(0x5B, 0x44); break;
+            case DoubleClickAction.TaskManager: Key(0x11, 0x10, 0x1B); break;
+            case DoubleClickAction.Start: Key(0x5B); break;
+        }
+    }
+
+    /// <summary>Smoke-test probe: reports what each optional feature did on this bar.</summary>
+    public IEnumerable<string> SelfTest()
+    {
+        yield return $"hotkeys={_hotkeyCount}/9 (enabled={_cfg.Hotkeys})";
+        yield return $"pinned slots={_slots.Count(s => s.PinnedPath is not null)} icons={_cfg.PinnedPaths.Count(p => PinIcon(p) is not null)}/{_cfg.PinnedPaths.Count}";
+        yield return $"doubleclick={_cfg.DoubleClick} iconAnim={_cfg.IconAnim}";
+        var w = Mine.FirstOrDefault();
+        if (!_cfg.Thumbnails || w is null) { yield return "thumbnail=skipped"; yield break; }
+        var ok = _pop.ShowFor(w.Hwnd, _cfg.Edge, _shown, _mon.Bounds);
+        yield return $"thumbnail={(ok ? "ok" : _pop.Status)} source={_pop.SourceSize.W}x{_pop.SourceSize.H}";
+        _pop.Hide2();
     }
 
     static void MoveTo(TrackedWindow w, MonitorInfo m)
@@ -188,6 +302,7 @@ public sealed class AppBarWindow : Window
         _src.AddHook(Hook);
         ApplyBackdrop(h);
         Register(h);
+        RegisterHotkeys(h);
     }
 
     void ApplyBackdrop(nint h)
@@ -290,13 +405,15 @@ public sealed class AppBarWindow : Window
                 if (_fullscreen) Native.ShowWindow(hwnd, 0); else Native.ShowWindow(hwnd, 4);
             }
         }
+        else if (msg == NativeEx.WM_HOTKEY) { var d = (int)w - 100; if (Hotkeys.IndexFor(d, _slots.Count) is int i) ActivateSlot(i); handled = true; }
         else if (msg == Native.WM_DPICHANGED || msg == Native.WM_DISPLAYCHANGE) SetPos();
         return 0;
     }
 
     public void Unregister()
     {
-        _clockTimer.Stop(); _hideTimer.Stop();
+        _clockTimer.Stop(); _hideTimer.Stop(); _hoverTimer.Stop(); _pop.Close();
+        if (_src is not null) for (var d = 1; d <= 9; d++) NativeEx.UnregisterHotKey(_src.Handle, 100 + d);
         _tracker.Changed -= Rebuild;
         if (_registered && _src is not null)
         {

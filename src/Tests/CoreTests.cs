@@ -242,3 +242,50 @@ public class BarConfigTests
         Assert.Equal(16, BarConfig.From(p).IconSize);
     }
 }
+
+public class BarLogicTests
+{
+    [Fact]
+    public void Pinned_RunningReplacesLauncher_UnpinnedFollow()
+    {
+        var r = new[] { new RunningApp(1, @"C:\a\x.exe"), new RunningApp(2, @"C:\b\y.exe"), new RunningApp(3, @"c:\A\X.EXE") };
+        var l = PinnedLayout.Merge([@"C:\a\x.exe", @"C:\z\z.exe"], r);
+        Assert.Equal([(@"C:\a\x.exe", (long?)1), (@"C:\a\x.exe", 3), (@"C:\z\z.exe", null), (null, 2)], l.Select(e => (e.PinnedPath, e.WindowId)).ToArray());
+    }
+
+    [Fact]
+    public void Pinned_DuplicatePinsCollapse() =>
+        Assert.Single(PinnedLayout.Merge([@"C:\a.exe", @"c:\A.exe"], []));
+
+    [Theory]
+    [InlineData(1, 3, 0)] [InlineData(3, 3, 2)] [InlineData(4, 3, null)] [InlineData(0, 3, null)] [InlineData(10, 20, null)]
+    public void Hotkey_Index(int digit, int count, int? expected) => Assert.Equal(expected, Hotkeys.IndexFor(digit, count));
+
+    [Fact]
+    public void Thumbnail_FitKeepsAspectAndNeverUpscales()
+    {
+        Assert.Equal((200, 100), ThumbnailMath.Fit(1920, 960, 200, 200));
+        Assert.Equal((100, 50), ThumbnailMath.Fit(100, 50, 200, 200));
+        Assert.Equal((200, 200), ThumbnailMath.Fit(0, 0, 200, 200));
+    }
+
+    [Fact]
+    public void Popup_PlacedInsideBarAndClampedToMonitor()
+    {
+        var mon = (0, 0, 1920, 1080);
+        Assert.Equal((0, 1080 - 48 - 100 - 8), ThumbnailMath.Place(Edge.Bottom, (0, 1032, 40, 1080), (200, 100), mon));
+        Assert.Equal((48 + 8, 0), ThumbnailMath.Place(Edge.Left, (0, 0, 48, 40), (200, 100), mon));
+        Assert.Equal((1920 - 200, 8 + 48), ThumbnailMath.Place(Edge.Top, (1900, 0, 1920, 48), (200, 100), mon));
+    }
+
+    [Fact]
+    public void BarConfig_NewOptionsFromProfile()
+    {
+        var p = new MonitorProfile(); p.Pinned.AddRange([@"C:\a.exe", @"C:\b.exe"]);
+        p.Features["bar.pinned"] = new() { Managed = true, Value = 1 };
+        p.Features["bar.dblClick"] = new() { Managed = true, Value = 2 };
+        var c = BarConfig.From(p);
+        Assert.Equal(2, c.PinnedPaths.Count); Assert.Equal(DoubleClickAction.TaskManager, c.DoubleClick); Assert.False(c.Hotkeys);
+        Assert.Empty(BarConfig.From(new MonitorProfile { Pinned = [@"C:\a.exe"] }).PinnedPaths);
+    }
+}

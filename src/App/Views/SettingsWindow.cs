@@ -117,6 +117,30 @@ public sealed class SettingsWindow : Window
             Header(g, () => { foreach (var f in feats) profile.Features.Remove(f.Id); });
             foreach (var f in feats) _page.Children.Add(new FeatureRow(f, new MonitorSource(profile, f, () => { Changed(); if (f.Mechanism == Mechanism.NativeTint) { NativeTint.Clear(); NativeTint.Apply(_c.Monitors, _c.Settings); } })));
         }
+        if (string.IsNullOrWhiteSpace(_search.Text) || "pinned launchers".Contains(_search.Text, StringComparison.OrdinalIgnoreCase)) PinnedEditor(profile);
+    }
+
+    void PinnedEditor(MonitorProfile profile)
+    {
+        Header("Pinned launchers (shown when 'Pinned launchers' is on)", () => profile.Pinned.Clear());
+        foreach (var path in profile.Pinned.ToList())
+        {
+            var row = new DockPanel { Margin = new Thickness(8, 2, 8, 2) };
+            var rm = new Button { Content = "Remove", Padding = new Thickness(6, 1, 6, 1) };
+            System.Windows.Automation.AutomationProperties.SetName(rm, $"Unpin {Path.GetFileName(path)}");
+            rm.Click += (_, _) => { profile.Pinned.Remove(path); Changed(); Render(); };
+            DockPanel.SetDock(rm, Dock.Right); row.Children.Add(rm); row.Children.Add(new TextBlock { Text = path, VerticalAlignment = VerticalAlignment.Center });
+            _page.Children.Add(row);
+        }
+        var add = new Button { Content = "Pin an app...", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(8, 6, 0, 0), Padding = new Thickness(8, 2, 8, 2) };
+        add.Click += (_, _) =>
+        {
+            var d = new OpenFileDialog { Filter = "Programs|*.exe|All files|*.*" };
+            if (d.ShowDialog(this) != true) return;
+            if (!profile.Pinned.Contains(d.FileName, StringComparer.OrdinalIgnoreCase)) profile.Pinned.Add(d.FileName);
+            Changed(); Render();
+        };
+        _page.Children.Add(add);
     }
 
     void Identify(string id)

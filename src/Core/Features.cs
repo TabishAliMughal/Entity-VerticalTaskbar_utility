@@ -97,6 +97,11 @@ public static class FeatureTable
         Bar("bar.scroll", "Mouse wheel switches windows", ValueKind.Bool, 0),
         Bar("bar.middleClose", "Middle-click closes a window", ValueKind.Bool, 0),
         Bar("bar.hideFullscreen", "Hide over full-screen windows", ValueKind.Bool, 1),
+        Bar("bar.thumbnails", "Hover thumbnails (DWM)", ValueKind.Bool, 0),
+        Bar("bar.pinned", "Pinned launchers", ValueKind.Bool, 0),
+        Bar("bar.hotkeys", "Ctrl+Alt+1 to 9 activate buttons", ValueKind.Bool, 0),
+        Bar("bar.dblClick", "Double-click empty space", ValueKind.Enum, 0, ch: C((0, "Nothing"), (1, "Show desktop"), (2, "Task Manager"), (3, "Open Start"))),
+        Bar("bar.iconAnim", "Animate icons (slide and fade in)", ValueKind.Bool, 0),
         Bar("bar.moveButtons", "Move-to-monitor in the button menu", ValueKind.Bool, 1),
     };
 

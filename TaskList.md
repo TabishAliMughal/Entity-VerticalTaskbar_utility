@@ -231,7 +231,7 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Done when:** states switch within 200 ms without flicker; no extra polling.
 
 ### 36. [ ] Custom bar interaction features
-- **Status (2026-12-11):** Scroll, middle-click close, all-monitors filter, move-to-monitor, hide on full-screen, clock/start/desktop toggles implemented. Hover thumbnails, pinned launchers, hotkeys, double-click action, icon animation not implemented.
+- **Status (2026-12-11):** Implemented: scroll, middle-click close, all-monitors filter, move-to-monitor, hide on full-screen, clock/start/desktop toggles, DWM hover thumbnails, pinned launchers, Ctrl+Alt+1..9 hotkeys, double-click action, icon slide/fade animation. xUnit covers pinned layout, hotkey index, thumbnail fit/placement, config; `--smoke` verified hotkeys 9/9, pinned icon, DWM thumbnail registration (source size read) on this PC. Hotkey activation, launching and double-click actions were not clicked.
 - **Agent:** backend-dotnet
 - **Depends on:** 22, 26
 - **Scope:** FR25, F22: scroll-wheel and middle-click actions, double-click empty space, hover thumbnails (DWM), per-monitor window filter and "show windows from all monitors", move-window-to-monitor buttons, pinned launchers, hotkeys, hide on full-screen, custom Start button icon, clock format; F23 icon centring animation (Could). Items depend on spikes S3/S4 results.

@@ -60,12 +60,23 @@ public partial class App : Application
         var p = s.Profile(m.Id);
         p.Features["bar.enabled"] = new() { Managed = true, Value = 1 };
         p.Features["bar.edge"] = new() { Managed = true, Value = 1 };
+        foreach (var id in new[] { "bar.thumbnails", "bar.pinned", "bar.hotkeys", "bar.iconAnim" }) p.Features[id] = new() { Managed = true, Value = 1 };
+        p.Features["bar.dblClick"] = new() { Managed = true, Value = 1 };
+        p.Pinned.Add(Path.Combine(Environment.SystemDirectory, "notepad.exe"));
         s.NativePositionSupported = true;
     }
 
     void SmokeRun(string[] e)
     {
-        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(e.Contains("--smoke-ui") ? 14 : 6) };
+        var probe = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        probe.Tick += (_, _) =>
+        {
+            probe.Stop();
+            var lines = _coord!.Bars.SelectMany(b => b.SelfTest()).ToList();
+            File.WriteAllLines(Path.Combine(Paths.Data, "smoke-report.txt"), lines);
+        };
+        probe.Start();
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(e.Contains("--smoke-ui") ? 14 : 7) };
         t.Tick += (_, _) => { t.Stop(); Quit(); };
         t.Start();
     }
