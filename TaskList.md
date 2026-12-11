@@ -283,7 +283,7 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Done when:** install, upgrade, uninstall verified on clean VMs of both architectures with the original taskbar state restored.
 
 ### 43. [ ] Code signing and portable zip
-- **Status (2026-12-11):** Portable zip + checksums produced; signing path documented in `docs/signing.md` (unsigned for now).
+- **Status (2026-12-11):** Built unsigned at `E:/b/vtaskbar/out`: x64 and ARM64 setup.exe + portable zips + `SHA256SUMS.txt`; x64 portable zip ran (`--smoke`) without a runtime installed. Signing path documented in `docs/signing.md` (unsigned for now).
 - **Agent:** backend-dotnet
 - **Depends on:** 9, 42
 - **Scope:** sign exe and installer with the path chosen in task 9 (no secrets in git); build the portable zip with `portable.flag`; SHA-256 checksums.
