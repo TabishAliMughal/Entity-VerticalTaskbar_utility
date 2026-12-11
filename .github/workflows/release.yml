@@ -1,0 +1,25 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - run: choco install innosetup -y
+      - name: Build, package, checksums
+        shell: pwsh
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          foreach ($a in 'x64','arm64') {
+            dotnet publish src/App -c Release -r win-$a --self-contained -p:PublishReadyToRun=true -o artifacts/publish-$a
+            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DArch=$a /DAppVersion=$v /DSourceDir="$PWD\artifacts\publish-$a" /DOutDir="$PWD\artifacts\out" installer\EntityVerticalTaskbar.iss
+            New-Item artifacts/publish-$a/portable.flag -ItemType File | Out-Null
+            Compress-Archive artifacts/publish-$a/* artifacts/out/EntityVerticalTaskbar-$v-$a-portable.zip
+          }
+          Get-ChildItem artifacts/out | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content artifacts/out/SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with: { files: artifacts/out/*, generate_release_notes: true }

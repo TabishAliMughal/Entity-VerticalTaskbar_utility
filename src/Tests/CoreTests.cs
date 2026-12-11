@@ -1,0 +1,244 @@
+using EntityVerticalTaskbar.Core;
+using Xunit;
+
+namespace EntityVerticalTaskbar.Tests;
+
+sealed class FakeRegistry : IRegistryStore
+{
+    public Dictionary<(string, string), int> Values = new();
+    public int? GetDword(string p, string n) => Values.TryGetValue((p, n), out var v) ? v : null;
+    public void SetDword(string p, string n, int v) => Values[(p, n)] = v;
+    public void Delete(string p, string n) => Values.Remove((p, n));
+}
+
+public class EngineTests
+{
+    static FeatureDef Pos => FeatureTable.Get("position");
+
+    [Fact]
+    public void ApplyThenRestoreOriginal_PutsBackValue()
+    {
+        var reg = new FakeRegistry(); reg.SetDword(Pos.Path!, Pos.Name!, 3);
+        var e = new FeatureEngine(reg, new AppSettings());
+        Assert.True(e.Apply(Pos, 0));
+        Assert.Equal(0, reg.GetDword(Pos.Path!, Pos.Name!));
+        e.RestoreOriginal(Pos);
+        Assert.Equal(3, reg.GetDword(Pos.Path!, Pos.Name!));
+    }
+
+    [Fact]
+    public void AbsentOriginal_IsRemovedOnRestore()
+    {
+        var reg = new FakeRegistry(); var e = new FeatureEngine(reg, new AppSettings());
+        e.Apply(Pos, 1);
+        e.RestoreOriginal(Pos);
+        Assert.Null(reg.GetDword(Pos.Path!, Pos.Name!));
+    }
+
+    [Fact]
+    public void OriginalSavedOnlyOnce()
+    {
+        var reg = new FakeRegistry(); reg.SetDword(Pos.Path!, Pos.Name!, 3);
+        var e = new FeatureEngine(reg, new AppSettings());
+        e.Apply(Pos, 0); e.Apply(Pos, 1);
+        e.RestoreOriginal(Pos);
+        Assert.Equal(3, reg.GetDword(Pos.Path!, Pos.Name!));
+    }
+
+    sealed class StuckRegistry : IRegistryStore
+    {
+        public int? GetDword(string p, string n) => null;
+        public void SetDword(string p, string n, int v) { }
+        public void Delete(string p, string n) { }
+    }
+
+    [Fact]
+    public void WriteNotReflected_MarksUnavailableAndStopsWriting()
+    {
+        var e = new FeatureEngine(new StuckRegistry(), new AppSettings());
+        var f = FeatureTable.Get("widgets");
+        Assert.False(e.Apply(f, 0));
+        Assert.Equal(FeatureStatus.Unavailable, e.Status(f));
+    }
+
+    [Fact]
+    public void AbsentUnverifiedValue_IsStillAvailable() =>
+        Assert.Equal(FeatureStatus.Available, new FeatureEngine(new FakeRegistry(), new AppSettings()).Status(FeatureTable.Get("widgets")));
+
+    [Fact]
+    public void BlockedFeature_IsNeverWritten()
+    {
+        var reg = new FakeRegistry(); var e = new FeatureEngine(reg, new AppSettings()) { BlockedFeatures = new HashSet<string> { "position" } };
+        Assert.Equal(FeatureStatus.Blocked, e.Status(Pos));
+        Assert.False(e.Apply(Pos, 0));
+        Assert.Empty(reg.Values);
+    }
+
+    [Fact]
+    public void RestoreAll_ReturnsEveryManagedValue()
+    {
+        var reg = new FakeRegistry(); var s = new AppSettings(); var e = new FeatureEngine(reg, s);
+        var before = new Dictionary<(string, string), int>();
+        foreach (var f in FeatureTable.All.Where(x => x.Mechanism == Mechanism.Registry && x.Verified))
+        { reg.SetDword(f.Path!, f.Name!, f.WindowsDefault); before[(f.Path!, f.Name!)] = f.WindowsDefault; }
+        foreach (var f in FeatureTable.All.Where(x => x.Mechanism == Mechanism.Registry && x.Verified)) e.Apply(f, f.WindowsDefault == 0 ? 1 : 0);
+        e.RestoreAll();
+        Assert.Equal(before, reg.Values);
+    }
+
+    [Fact]
+    public void ReapplyManaged_FixesExternalChange()
+    {
+        var reg = new FakeRegistry(); var e = new FeatureEngine(reg, new AppSettings());
+        e.Apply(Pos, 0); reg.SetDword(Pos.Path!, Pos.Name!, 3);
+        Assert.Equal(1, e.ReapplyManaged());
+        Assert.Equal(0, reg.GetDword(Pos.Path!, Pos.Name!));
+    }
+
+    [Fact]
+    public void FeatureIds_AreUnique() =>
+        Assert.Equal(FeatureTable.All.Count, FeatureTable.All.Select(f => f.Id).Distinct().Count());
+}
+
+public class SettingsTests
+{
+    static string Tmp() => Path.Combine(Environment.GetEnvironmentVariable("EVT_TMP") ?? Path.GetTempPath(), "evt-" + Guid.NewGuid().ToString("N"), "settings.json");
+
+    [Fact]
+    public void SaveLoad_RoundTrips()
+    {
+        var p = Tmp(); var store = new SettingsStore(p);
+        var s = new AppSettings(); s.State("position").Managed = true; s.Profile("DEL#1").Features["bar.edge"] = new() { Value = 1 };
+        store.Save(s);
+        var l = store.Load();
+        Assert.True(l.Features["position"].Managed);
+        Assert.Equal(1, l.Monitors["DEL#1"].Features["bar.edge"].Value);
+        Directory.Delete(Path.GetDirectoryName(p)!, true);
+    }
+
+    [Fact]
+    public void MissingFile_GivesDefaults() => Assert.Equal(AppSettings.CurrentVersion, new SettingsStore(Tmp()).Load().Version);
+
+    [Fact]
+    public void CorruptFile_RecoversAndKeepsBackup()
+    {
+        var p = Tmp(); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p, "{not json");
+        var l = new SettingsStore(p).Load();
+        Assert.Empty(l.Features);
+        Assert.True(File.Exists(p + ".corrupt"));
+        Directory.Delete(Path.GetDirectoryName(p)!, true);
+    }
+
+    [Fact]
+    public void OldVersion_IsMigratedToCurrent()
+    {
+        var p = Tmp(); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p, "{\"Version\":0,\"Autostart\":true}");
+        var l = new SettingsStore(p).Load();
+        Assert.Equal(AppSettings.CurrentVersion, l.Version); Assert.True(l.Autostart);
+        Directory.Delete(Path.GetDirectoryName(p)!, true);
+    }
+}
+
+public class PlannerTests
+{
+    static MonitorWish M(string id, bool p, Edge e, bool c = false) => new(id, p, e, c);
+
+    [Fact]
+    public void SameEdge_AllNativeWithMultiDisplay()
+    {
+        var plan = Planner.Build([M("a", true, Edge.Left), M("b", false, Edge.Left)], true, false);
+        Assert.All(plan.Monitors, m => Assert.Equal(BarKind.Native, m.Kind));
+        Assert.True(plan.NativeMultiDisplay);
+    }
+
+    [Fact]
+    public void DifferentEdge_SecondaryGetsCustomAndNativeMultiOff()
+    {
+        var plan = Planner.Build([M("a", true, Edge.Left), M("b", false, Edge.Bottom)], true, false);
+        Assert.Equal(BarKind.Native, plan.Monitors[0].Kind);
+        Assert.Equal(BarKind.Custom, plan.Monitors[1].Kind);
+        Assert.Equal(Edge.Bottom, plan.Monitors[1].Edge);
+        Assert.False(plan.NativeMultiDisplay);
+        Assert.Equal(Edge.Left, plan.NativeEdge);
+    }
+
+    [Fact]
+    public void Unsupported_AllCustomAndNativeHidden()
+    {
+        var plan = Planner.Build([M("a", true, Edge.Left), M("b", false, Edge.Left)], false, false);
+        Assert.All(plan.Monitors, m => Assert.Equal(BarKind.Custom, m.Kind));
+        Assert.True(plan.Monitors[0].HideNative);
+    }
+
+    [Fact]
+    public void CustomEverywhere_OverridesSupport() =>
+        Assert.All(Planner.Build([M("a", true, Edge.Top)], true, true).Monitors, m => Assert.Equal(BarKind.Custom, m.Kind));
+
+    [Fact]
+    public void Undock_ProducesSinglePrimaryPlan()
+    {
+        var plan = Planner.Build([M("a", true, Edge.Left)], true, false);
+        Assert.Single(plan.Monitors);
+        Assert.False(plan.NativeMultiDisplay);
+    }
+
+    [Theory]
+    [InlineData(@"\\?\DISPLAY#DELF007#4&5bace4&0&UID4145#{e6f07b5f}", "DELF007#4&5bace4&0&UID4145")]
+    [InlineData(null, "fb")]
+    [InlineData("garbage", "fb")]
+    public void MonitorId(string? path, string expected) => Assert.Equal(expected, MonitorIdentity.FromDevicePath(path, "fb"));
+}
+
+public class FilterAndCoexistenceTests
+{
+    [Theory]
+    [InlineData(true, false, false, false, false, true, true)]
+    [InlineData(false, false, false, false, false, true, false)]
+    [InlineData(true, false, false, false, true, true, false)]
+    [InlineData(true, true, false, false, false, true, false)]
+    [InlineData(true, true, false, true, false, true, true)]
+    [InlineData(true, false, true, false, false, true, false)]
+    [InlineData(true, false, false, false, false, false, false)]
+    public void Filter(bool vis, bool owner, bool tool, bool app, bool cloaked, bool title, bool expected) =>
+        Assert.Equal(expected, WindowFilter.IsTaskbarWindow(new(vis, owner, tool, app, cloaked, title)));
+
+    static HashSet<string> S(params string[] v) => new(v);
+
+    [Fact]
+    public void ExplorerPatcher_DetectedAndNamesAffectedOptions()
+    {
+        var t = CoexistenceDetector.Detect(new(S(), S("ep_taskbar.5.dll"), S()));
+        Assert.Equal("ExplorerPatcher", Assert.Single(t).Name);
+        Assert.Contains("position", t[0].AffectedFeatures);
+    }
+
+    [Fact]
+    public void CleanSystem_NothingDetected() => Assert.Empty(CoexistenceDetector.Detect(new(S("explorer"), S("dxgi.dll"), S())));
+}
+
+public class BarConfigTests
+{
+    [Fact]
+    public void Defaults_WhenNoProfile()
+    {
+        var c = BarConfig.From(null);
+        Assert.Equal(Edge.Bottom, c.Edge); Assert.Equal(48, c.Thickness); Assert.True(c.Start);
+    }
+
+    [Fact]
+    public void ManagedValuesWin_UnmanagedIgnored()
+    {
+        var p = new MonitorProfile();
+        p.Features["bar.edge"] = new() { Managed = true, Value = 0 };
+        p.Features["bar.thickness"] = new() { Managed = false, Value = 99 };
+        var c = BarConfig.From(p);
+        Assert.Equal(Edge.Left, c.Edge); Assert.True(c.Vertical); Assert.Equal(48, c.Thickness);
+    }
+
+    [Fact]
+    public void SmallIcons_CapIconSize()
+    {
+        var p = new MonitorProfile(); p.Features["bar.smallIcons"] = new() { Managed = true, Value = 1 };
+        Assert.Equal(16, BarConfig.From(p).IconSize);
+    }
+}

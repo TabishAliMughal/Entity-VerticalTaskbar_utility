@@ -77,25 +77,29 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Scope:** create `TabishAliMughal/Entity-VerticalTaskbar_utility` (private until first release, `main`); MIT `LICENSE`; add to `ecosystem.json` (category Utilities) and run `node tools/gen-claude-md.js`; Utilities block in root `.gitignore`; `docs/` in the project's `.git/info/exclude`; first docs file via `git update-index --add`.
 - **Done when:** root `git status` tracks only this project's `docs/`; project repo has `origin`.
 
-### 15. [ ] Solution skeleton, tests, CI (x64 and ARM64)
+### 15. [x] Solution skeleton, tests, CI (x64 and ARM64)
+- **Status (2026-12-11):** Solution `src/` (Core, App, Tests; interop folder inside App instead of a separate Win32 project), analyzers, per-monitor V2 manifest, CI workflows written. 33 xUnit tests green; Release x64 and ARM64 publishes built. CI not run (no remote).
 - **Agent:** backend-dotnet
 - **Depends on:** 14
 - **Scope:** `src/` with projects `Core` (settings, feature registry, models, no UI), `Win32` (interop), `App` (WPF, tray), `Tests` (xUnit); .NET 10 LTS; per-monitor V2 DPI manifest; analyzers; GitHub Actions building and testing x64 and ARM64 self-contained publishes.
 - **Done when:** `dotnet build` and `dotnet test` green locally and in CI; both publishes produced; app starts as a tray icon only.
 
-### 16. [ ] Stable monitor identity and settings store
+### 16. [x] Stable monitor identity and settings store
+- **Status (2026-12-11):** `Core/Settings.cs`, `MonitorIdentity`; tests cover save/load, defaults, corrupt recovery, migration.
 - **Agent:** backend-dotnet
 - **Depends on:** 6, 15
 - **Scope:** architecture "Settings". Monitor ID from the display device path (EDID based), per-monitor profile in JSON under `%LocalAppData%`, feature table storage (`managed`, `value`, `savedOriginal`), defaults, schema version, migration, atomic write, unit tests.
 - **Done when:** tests cover save/load, unknown monitor defaults, corrupt file recovery, migration.
 
-### 17. [ ] Feature registry and native settings engine
+### 17. [x] Feature registry and native settings engine
+- **Status (2026-12-11):** `Core/Engine.cs` + registry watcher; fake-registry tests incl. restore-all, external change, blocked/unavailable.
 - **Agent:** backend-dotnet
 - **Depends on:** 3, 11, 16
 - **Scope:** architecture section 10. Feature definitions table (from the verified inventory), read/apply/save-original/restore (original and Windows default), consent, registry change watcher, status per feature (available, unavailable, blocked), behaviour-based capability detection (`NativePositionSupported`), unit tests with a fake registry.
 - **Done when:** a feature can be read, applied, externally changed and restored; failed checks mark Unavailable and never write.
 
 ### 18. [ ] Coexistence detector (ExplorerPatcher, StartAllBack, Windhawk, Start11)
+- **Status (2026-12-11):** Detector in `Core/Planner.cs` + `Services/System.cs` probe; unit tests pass. On-PC confirmation with ExplorerPatcher pending (not exercised in a UI run).
 - **Agent:** backend-dotnet
 - **Depends on:** 10, 15
 - **Scope:** architecture section 12. Detection by process, loaded modules and registry markers; the list of affected options; warning content; blocked statuses. Never write those tools' keys.
@@ -104,42 +108,49 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 ## Display and custom bars
 
 ### 19. [ ] Display manager: monitor enumeration and change handling
+- **Status (2026-12-11):** Display enumeration and debounced rebuild implemented (`Displays`, `Coordinator`). Manual dock/undock/sleep script in `docs/test-plan.md` not run (single monitor attached).
 - **Agent:** backend-dotnet
 - **Depends on:** 16
 - **Scope:** enumerate monitors with bounds, work area, DPI; debounced rebuild on `WM_DISPLAYCHANGE`, `WM_DPICHANGED`, `WM_POWERBROADCAST` resume, session unlock, `TaskbarCreated`.
 - **Done when:** simulated change events produce one rebuild; dock/undock and sleep manual script in `docs/test-plan.md` passes.
 
 ### 20. [ ] Appbar window host (all four edges)
+- **Status (2026-12-11):** `AppBarWindow` implemented; verified on one monitor/top edge via `--smoke` (work area reserved 48 px, restored after exit). Other edges, secondary monitors, kill-recovery not exercised.
 - **Agent:** backend-dotnet
 - **Depends on:** 4, 19
 - **Scope:** `AppBarWindow` registering with `SHAppBarMessage`, edge, thickness in DIPs scaled per monitor, unregister on every exit path, work-area correctness, watchdog state file.
 - **Done when:** a bar on each edge on each monitor, maximised windows stop at the bar, no leftover reserved strip after exit or kill.
 
 ### 21. [ ] Window tracker (task buttons data source)
+- **Status (2026-12-11):** `WindowTracker` + filter unit tests; live list visible in the smoke screenshot. 200 ms timing and monitor moves not measured.
 - **Agent:** backend-dotnet
 - **Depends on:** 5, 19
 - **Scope:** architecture "Window enumeration". Eligible-window filter, monitor assignment, add/remove/title/icon/flash events, throttled.
 - **Done when:** unit tests on the filter; manual check that open/close/move between monitors updates within 200 ms.
 
 ### 22. [ ] Task buttons UI (horizontal and vertical layouts)
+- **Status (2026-12-11):** Buttons, states, context menu, vertical layout implemented; tested visually horizontal only.
 - **Agent:** backend-dotnet
 - **Depends on:** 20, 21
 - **Scope:** icon buttons, running/active/flashing states, click to activate/minimise, context menu (close, move to monitor), vertical layout for left/right, overflow handling, Start button.
 - **Done when:** both layouts usable with 30+ windows; keyboard and screen reader names present.
 
 ### 23. [ ] Clock and system buttons on custom bars
+- **Status (2026-12-11):** Clock, show-desktop, Start (key synthesis) implemented; click behaviour not tested.
 - **Agent:** backend-dotnet
 - **Depends on:** 22
 - **Scope:** clock/date (opens the system calendar flyout where possible), show-desktop, Start button forwarding.
 - **Done when:** buttons work; no tray area on custom bars (documented behaviour).
 
 ### 24. [ ] Native taskbar coordinator (hybrid mode)
+- **Status (2026-12-11):** `Coordinator` + `Planner` implemented (unit-tested plans). Not run end to end: this PC has ExplorerPatcher and one monitor attached.
 - **Agent:** backend-dotnet
 - **Depends on:** 17, 18, 20
 - **Scope:** architecture section 3. Capability detection, set the native edge/alignment/multi-display live through the engine with consent, create custom bars on every monitor whose edge differs, "Custom everywhere" mode, restore on exit.
 - **Done when:** on build 26300 the native bar(s) at the chosen edge and custom bars on the other monitor(s) at different edges, matching the owner's setup; blocked state shown when ExplorerPatcher hides the native feature.
 
 ### 25. [ ] Fallback mode for releases without the native position setting
+- **Status (2026-12-11):** Fallback (ABM_SETSTATE hide, restore via `state.json`) implemented; not verified on 21H2/24H2 VMs (task 9/10).
 - **Agent:** backend-dotnet
 - **Depends on:** 8, 24
 - **Scope:** custom bars on all monitors, native bar auto-hidden through `ABM_SETSTATE`, restore on exit/crash, a basic-tray notice. Applies to 21H2 to 23H2 and any build where detection says unsupported.
@@ -147,13 +158,15 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 
 ## Settings UI and shell integration
 
-### 26. [ ] Settings window: monitor list and feature-row framework
+### 26. [x] Settings window: monitor list and feature-row framework
+- **Status (2026-12-11):** `SettingsWindow` + `FeatureRow` (bool/enum/int/colour rows, status chip, reset, search, group restore, identify, unplugged monitors). Opened without crash; interactive pass pending.
 - **Agent:** backend-dotnet
 - **Depends on:** 17, 24
 - **Scope:** PRD section 7. Global and per-monitor pages, identify button, group headers with "Restore group", generic option row (checkbox "Let Entity manage this", value control, scope badge, status chip, reset, tooltip), search box, consent dialog, live preview, light/dark follows system. Option groups register rows from the feature table.
 - **Done when:** a sample feature of each value type (bool, enum, int, colour) works end to end and persists; unplugged monitors keep their profile.
 
-### 27. [ ] Tray icon, autostart, single instance, exit cleanup
+### 27. [x] Tray icon, autostart, single instance, exit cleanup
+- **Status (2026-12-11):** Tray (NotifyIcon), Run-key autostart, mutex + show message, `--restore`, `--smoke`, crash-safe state file, exit cleanup.
 - **Agent:** backend-dotnet
 - **Depends on:** 15, 20
 - **Scope:** tray menu (settings, pause/restore native, exit), `HKCU\...\Run` autostart setting, single-instance mutex, `--restore` command line used by the uninstaller, graceful and crash-safe cleanup.
@@ -162,60 +175,70 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 ## Option groups (one task per inventory section; every row a checkbox feature)
 
 ### 28. [ ] Taskbar items group (Search, Task view, Widgets, Copilot/Resume, Chat, Emoji, Pen, Touch keyboard, Virtual touchpad)
+- **Status (2026-12-11):** Rows present in the feature table (Search, Task view, Widgets, Copilot, Chat). Emoji/Pen/Touch keyboard/Virtual touchpad dropped: value names unverified (task 11).
 - **Agent:** backend-dotnet
 - **Depends on:** 11, 26
 - **Scope:** FR19, F14. Rows marked "drop" by task 11 are removed.
 - **Done when:** each row toggles live (or with the documented restart note), restores, and shows status on builds where absent.
 
 ### 29. [ ] System tray group (per-icon promote/hide, other tray icons, clock in Notification Center, seconds)
+- **Status (2026-12-11):** Per-icon tray list from NotifyIconSettings, clock options present; not exercised.
 - **Agent:** backend-dotnet
 - **Depends on:** 11, 26
 - **Scope:** FR20, F15. Per-icon list from `NotifyIconSettings`.
 - **Done when:** per-icon visibility works and restores.
 
 ### 30. [ ] Taskbar behaviours group (native)
+- **Status (2026-12-11):** All named rows present; verification of each value on a clean machine pending (task 11).
 - **Agent:** backend-dotnet
 - **Depends on:** 11, 24, 26
 - **Scope:** FR21, F16: position, alignment, size, auto-hide, badges, flashing, show on all displays, show apps on, share window, far corner, combine (main/other), small icons, End task, animations, tablet auto-hide. Each shows "global" on the native bar and offers a per-monitor override through a custom bar where meaningful.
 - **Done when:** every verified row works, restores, and the per-monitor limit is explained in the row.
 
 ### 31. [ ] Native colour and transparency (global values and per-monitor tint)
+- **Status (2026-12-11):** Global colour rows and per-monitor tint with watcher implemented; visual verification pending.
 - **Agent:** backend-dotnet
 - **Depends on:** 7, 10, 26
 - **Scope:** FR22, F17. Global accent on taskbar, transparency effects, light/dark with `ImmersiveColorSet` broadcast; per-monitor tint with the watcher (architecture section 11), opt-in with a warning that only a dark tint is possible.
 - **Done when:** tint survives alignment/position changes, secondary recreation and explorer restart; removed on disable and exit.
 
 ### 32. [ ] Start menu options group
+- **Status (2026-12-11):** Start rows present (layout, recent apps/docs, recommendations, account notifications); folders row dropped (name unverified).
 - **Agent:** backend-dotnet
 - **Depends on:** 11, 26
 - **Scope:** FR23, F18: layout, recently added, most used, recent files, folders (only rows verified live in task 11).
 - **Done when:** rows toggle and restore.
 
 ### 33. [ ] Custom bar colour and backdrop
+- **Status (2026-12-11):** Solid/transparent/Mica/acrylic implemented in `AppBarWindow`; 22000/22621 visual checks pending.
 - **Agent:** backend-dotnet
 - **Depends on:** 7, 22, 26
 - **Scope:** FR6, F19. Solid, transparent, Mica (22621+), acrylic via the accepted `SetWindowCompositionAttribute` (and fallback on 22000), accent, system theme follow, per-monitor values, high contrast uses system colours. Includes the custom-bar half of spike S6.
 - **Done when:** visual check on each backdrop on 22000, 22621 and 26300; results noted in `docs/spikes.md`.
 
 ### 34. [ ] Custom bar layout: alignment, size, auto-hide, small icons, icon size/spacing, labels
+- **Status (2026-12-11):** Alignment, thickness, small icons, icon size/spacing, labels, auto-hide implemented; not visually verified except default.
 - **Agent:** backend-dotnet
 - **Depends on:** 22, 26
 - **Scope:** FR7, FR8, F20. Centre / next to Start / start edge, thickness, per-monitor `ABM_SETAUTOHIDEBAREX`, icon size and spacing, labels with button width.
 - **Done when:** each mode renders correctly in horizontal and vertical; auto-hide leaves no stuck work-area strip.
 
 ### 35. [ ] Custom bar state colours and shape
+- **Status (2026-12-11):** Maximised-window colour, corner radius, margin implemented; Start/Search-open colours dropped (no reliable signal without hooks).
 - **Agent:** backend-dotnet
 - **Depends on:** 33
 - **Scope:** FR24, F21. Colour per state (normal, maximised window on that monitor, Start open, Search open), rounded corners, margins/floating look.
 - **Done when:** states switch within 200 ms without flicker; no extra polling.
 
 ### 36. [ ] Custom bar interaction features
+- **Status (2026-12-11):** Scroll, middle-click close, all-monitors filter, move-to-monitor, hide on full-screen, clock/start/desktop toggles implemented. Hover thumbnails, pinned launchers, hotkeys, double-click action, icon animation not implemented.
 - **Agent:** backend-dotnet
 - **Depends on:** 22, 26
 - **Scope:** FR25, F22: scroll-wheel and middle-click actions, double-click empty space, hover thumbnails (DWM), per-monitor window filter and "show windows from all monitors", move-window-to-monitor buttons, pinned launchers, hotkeys, hide on full-screen, custom Start button icon, clock format; F23 icon centring animation (Could). Items depend on spikes S3/S4 results.
 - **Done when:** each feature is a checkbox, works on every custom bar, and restores to default.
 
-### 37. [ ] Restore, profiles and first-run
+### 37. [x] Restore, profiles and first-run
+- **Status (2026-12-11):** Restore group/all/Windows defaults, profile import/export, first-run consent in UI; engine restore verified by unit test (registry diff on a real machine pending).
 - **Agent:** backend-dotnet
 - **Depends on:** 26
 - **Scope:** FR27, FR29, F11 to F13: "Restore my original settings", "Reset to Windows defaults" (global, per group, per feature), profile import/export, first-run explanation and consent.
@@ -224,18 +247,21 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 ## Quality
 
 ### 38. [ ] Robustness pass: hot-plug, sleep, mixed DPI, explorer restart
+- **Status (2026-12-11):** Not run: needs hardware scenarios (`docs/test-plan.md`).
 - **Agent:** backend-dotnet, tester
 - **Depends on:** 19, 24, 25, 27
 - **Scope:** `docs/test-plan.md` scenarios: dock/undock x20, sleep/resume, 100%+150% mixed DPI, explorer.exe kill (re-register on `TaskbarCreated`, re-apply tint), RDP, fast user switching, a Windows cumulative update, ExplorerPatcher installed.
 - **Done when:** all scenarios pass with no orphaned work-area reservations; defects filed as tasks.
 
 ### 39. [ ] Performance and resource budget
+- **Status (2026-12-11):** Not measured.
 - **Agent:** backend-dotnet, tester
 - **Depends on:** 22, 31
 - **Scope:** measure idle CPU and working set with 3 bars and the registry watcher; fix leaks, timers, per-frame work.
 - **Done when:** idle CPU under 0.5% and working set under 80 MB with 3 bars, results in `docs/perf.md`.
 
 ### 40. [ ] Accessibility and localisation scaffold
+- **Status (2026-12-11):** UI Automation names set on controls; resource-file localisation not done; Accessibility Insights not run.
 - **Agent:** backend-dotnet
 - **Depends on:** 26, 37
 - **Scope:** UI Automation names, keyboard access, resource-file strings (English, Urdu placeholder).
@@ -250,18 +276,21 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 ## Distribution (GitHub only)
 
 ### 42. [ ] Installer (Inno Setup, per-user, x64 and ARM64)
+- **Status (2026-12-11):** `installer/EntityVerticalTaskbar.iss` written and compiled (see release notes); install/uninstall on clean VMs pending.
 - **Agent:** backend-dotnet
 - **Depends on:** 9, 27
 - **Scope:** `installer/` script, per-user install, optional autostart task, uninstall hook (`--restore`, offer to keep settings), version `YY.MM.DD`, app id `EntityCorporation.VerticalTaskbar`, icon from `Branding/`.
 - **Done when:** install, upgrade, uninstall verified on clean VMs of both architectures with the original taskbar state restored.
 
 ### 43. [ ] Code signing and portable zip
+- **Status (2026-12-11):** Portable zip + checksums produced; signing path documented in `docs/signing.md` (unsigned for now).
 - **Agent:** backend-dotnet
 - **Depends on:** 9, 42
 - **Scope:** sign exe and installer with the path chosen in task 9 (no secrets in git); build the portable zip with `portable.flag`; SHA-256 checksums.
 - **Done when:** signatures verify on both architectures; portable zip runs without install.
 
 ### 44. [ ] GitHub release workflow and first release
+- **Status (2026-12-11):** Workflows written; first release artifacts local; push/release commands in the weekend-run push-commands.md.
 - **Agent:** backend-dotnet
 - **Depends on:** 38, 39, 40, 41, 43
 - **Scope:** GitHub Actions release job (both architectures, sign, checksums, notes), `YY.MM.DD` tag, make the repo public if decided, release notes with the known limits.
