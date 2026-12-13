@@ -1,25 +1,44 @@
 name: release
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version YY.MM.DD (tag is v plus this)
+        required: true
+        default: 26.12.11
+permissions:
+  contents: write
 jobs:
   release:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
-        with: { global-json-file: global.json }
-      - run: choco install innosetup -y
+        with:
+          dotnet-version: 10.0.x
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Test
+        run: dotnet test src/Tests -c Release
       - name: Build, package, checksums
         shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          $v = '${{ github.ref_name }}'.TrimStart('v')
+          $v = $env:VERSION
+          New-Item artifacts/out -ItemType Directory -Force | Out-Null
           foreach ($a in 'x64','arm64') {
             dotnet publish src/App -c Release -r win-$a --self-contained -p:PublishReadyToRun=true -o artifacts/publish-$a
-            & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DArch=$a /DAppVersion=$v /DSourceDir="$PWD\artifacts\publish-$a" /DOutDir="$PWD\artifacts\out" installer\EntityVerticalTaskbar.iss
+            if ($LASTEXITCODE -ne 0) { throw "publish $a failed" }
+            & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DArch=$a" "/DAppVersion=$v" "/DSourceDir=$PWD\artifacts\publish-$a" "/DOutDir=$PWD\artifacts\out" installer\EntityVerticalTaskbar.iss
+            if ($LASTEXITCODE -ne 0) { throw "iscc $a failed" }
             New-Item artifacts/publish-$a/portable.flag -ItemType File | Out-Null
-            Compress-Archive artifacts/publish-$a/* artifacts/out/EntityVerticalTaskbar-$v-$a-portable.zip
+            Compress-Archive -Path "artifacts/publish-$a/*" -DestinationPath "artifacts/out/EntityVerticalTaskbar-$v-$a-portable.zip"
           }
-          Get-ChildItem artifacts/out | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content artifacts/out/SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
-        with: { files: artifacts/out/*, generate_release_notes: true }
+          Get-ChildItem artifacts/out -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()) *$($_.Name)" } | Set-Content artifacts/out/SHA256SUMS.txt
+      - name: Create draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release create "v$env:VERSION" artifacts/out/* --draft --title "Entity Vertical Taskbar $env:VERSION" --generate-notes
