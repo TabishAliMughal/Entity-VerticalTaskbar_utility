@@ -5,7 +5,7 @@
 
 - **Ecosystem root:** https://github.com/TabishAliMughal/Entity.git (checked out at `D:/persional/Entity`). On a new machine clone it, then run `node bootstrap.js --setup` (or `bootstrap.cmd` / `bootstrap.sh`) to clone every repo into the same folder tree; `ecosystem.json` is the map.
 - **This repo:** `Utilities/Entity-VerticalTaskbar_utility` in the Entity tree, branch/category **Utilities**. Remote https://github.com/TabishAliMughal/Entity-VerticalTaskbar_utility.git, default branch `main`. Entity Vertical Taskbar: free open-source Windows 11 utility to set taskbar position, colour, transparency and alignment per monitor, plus every taskbar/tray/Start option as a checkbox.
-- **Siblings in Utilities:** `Utilities/Entity-FileManager_utility`, `Utilities/Entity-Themes_utility`, `Utilities/Entity-ClaudeCompany_utility`.
+- **Siblings in Utilities:** `Utilities/Entity-FileManager_utility`, `Utilities/Entity-Themes_utility`, `Utilities/Entity-ClaudeCompany_utility`, `Utilities/Entity-SQLViewer_utility`.
 - **Standards and templates:** `D:/persional/Entity/AI/Entity-MyStandard_ai` (My Standard; the legacy path `D:/persional/My Standard` still works through a junction).
 - **Test helper:** ClaudeTester at `E:/ClaudeTester` (`node E:\ClaudeTester\run.js` / `android.js`; read its CLAUDE.md first). Ecosystem copy: `AI/Entity-ClaudeTester_ai`.
 - **Docs:** `docs/` here is tracked by the Entity root repo (`D:/persional/Entity`, path `Utilities/Entity-VerticalTaskbar_utility/docs/`), not by this repo: commit docs changes in the root repo. This repo ignores it through `.git/info/exclude` (written by `bootstrap.js`), not `.gitignore` (the root repo obeys nested .gitignore files too).
