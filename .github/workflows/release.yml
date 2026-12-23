@@ -5,7 +5,7 @@ on:
       version:
         description: Version YY.MM.DD (tag is v plus this)
         required: true
-        default: 26.12.11
+        default: 26.12.23
 permissions:
   contents: write
 jobs:

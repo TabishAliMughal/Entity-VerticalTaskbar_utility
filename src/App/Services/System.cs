@@ -84,7 +84,11 @@ public static class CoexistenceProbe
             foreach (var p in Process.GetProcesses()) { procs.Add(p.ProcessName); p.Dispose(); }
             foreach (var e in Process.GetProcessesByName("explorer"))
             {
-                try { foreach (ProcessModule m in e.Modules) mods.Add(m.ModuleName); } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+                try
+                {
+                    var proxy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "dxgi.dll");
+                    foreach (ProcessModule m in e.Modules) mods.Add(string.Equals(m.FileName, proxy, StringComparison.OrdinalIgnoreCase) ? "ExplorerPatcher (dxgi proxy)" : m.ModuleName);
+                } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
                 e.Dispose();
             }
         }
@@ -131,6 +135,19 @@ public sealed class RegistryWatcher : IDisposable
     }
 
     public void Dispose() { _stop.Set(); foreach (var t in _threads) t.Join(500); _stop.Dispose(); }
+}
+
+/// <summary>Shows or hides the native taskbar window of each monitor.</summary>
+public static class NativeBars
+{
+    public static void Show(IReadOnlySet<nint> hiddenMonitors)
+    {
+        foreach (var h in NativeTint.TrayWindows())
+        {
+            var hide = hiddenMonitors.Contains(Native.MonitorFromWindow(h, 2));
+            if (hide == Native.IsWindowVisible(h)) Native.ShowWindow(h, hide ? 0 : 8 /*SW_SHOWNA*/);
+        }
+    }
 }
 
 /// <summary>Per-monitor dark tint on the native bars, re-applied by the coordinator on every relevant event.</summary>

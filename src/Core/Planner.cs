@@ -14,16 +14,14 @@ public static class Planner
     {
         var primary = monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
         if (!nativeSupported || customEverywhere)
-            return new(primary.Edge, false, monitors.Select(m => new MonitorPlan(m.Id, BarKind.Custom, m.Edge, m.IsPrimary)).ToList());
+            return new(primary.Edge, false, monitors.Select(m => new MonitorPlan(m.Id, BarKind.Custom, m.Edge, true)).ToList());
 
         var nativeEdge = primary.Edge;
         var anyDiffers = monitors.Any(m => m.WantsCustom || m.Edge != nativeEdge);
-        var list = monitors.Select(m =>
-        {
-            if (m.IsPrimary) return new MonitorPlan(m.Id, BarKind.Native, nativeEdge, false);
-            if (!anyDiffers) return new MonitorPlan(m.Id, BarKind.Native, nativeEdge, false);
-            return new MonitorPlan(m.Id, BarKind.Custom, m.Edge, false);
-        }).ToList();
+        // A custom bar replaces that monitor's native one, so the native one is hidden wherever a custom bar goes.
+        var list = monitors.Select(m => m.WantsCustom || (!m.IsPrimary && anyDiffers)
+            ? new MonitorPlan(m.Id, BarKind.Custom, m.Edge, true)
+            : new MonitorPlan(m.Id, BarKind.Native, nativeEdge, false)).ToList();
         return new(nativeEdge, !anyDiffers && monitors.Count > 1, list);
     }
 }
@@ -60,7 +58,8 @@ public static class CoexistenceDetector
         var r = new List<DetectedTool>();
         bool Mod(string part) => s.Modules.Any(m => m.Contains(part, StringComparison.OrdinalIgnoreCase));
         bool Proc(string p) => s.Processes.Contains(p, StringComparer.OrdinalIgnoreCase);
-        if (s.RegistryMarkers.Contains("ExplorerPatcher") || Mod("ep_taskbar") || Mod("ExplorerPatcher"))
+        // Settings left in the registry outlive an uninstall, so they only count when explorer's modules could not be read.
+        if (Mod("ep_taskbar") || Mod("ExplorerPatcher") || (s.Modules.Count == 0 && s.RegistryMarkers.Contains("ExplorerPatcher")))
             r.Add(new("ExplorerPatcher", TaskbarFeatures));
         if (Proc("StartAllBack") || Mod("StartAllBack") || Mod("StartIsBack")) r.Add(new("StartAllBack", TaskbarFeatures));
         if (Proc("windhawk") || Mod("windhawk")) r.Add(new("Windhawk", TaskbarFeatures));

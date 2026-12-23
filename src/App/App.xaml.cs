@@ -35,6 +35,8 @@ public partial class App : Application
         SessionEnding += (_, _) => _coord?.Dispose();
         _coord = new Coordinator(_store, settings, state);
         if (smoke) _coord.SmokeMonitor = Displays.Enumerate()[^1].Id;
+        _coord.SettingsRequested += ShowSettings;
+        _coord.ExitRequested += Quit;
         _coord.Start();
         BuildTray();
         var hook = new System.Windows.Interop.HwndSource(new("EntityVT.Show") { WindowStyle = unchecked((int)0x80000000) });
@@ -60,6 +62,7 @@ public partial class App : Application
         var p = s.Profile(m.Id);
         p.Features["bar.enabled"] = new() { Managed = true, Value = 1 };
         p.Features["bar.edge"] = new() { Managed = true, Value = 1 };
+        p.Features["bar.thickness"] = new() { Managed = true, Value = 72 };
         foreach (var id in new[] { "bar.thumbnails", "bar.pinned", "bar.hotkeys", "bar.iconAnim" }) p.Features[id] = new() { Managed = true, Value = 1 };
         p.Features["bar.dblClick"] = new() { Managed = true, Value = 1 };
         p.Pinned.Add(Path.Combine(Environment.SystemDirectory, "notepad.exe"));

@@ -333,3 +333,9 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Done when:** docs match the shipped app; README has install steps and no task list.
 - **Reconciled (2026-12-14):** Open: depends on task 44; docs are current for the build as it stands.
 
+
+### 46. [ ] 26.12.23 bug fixes: two taskbars, no right-click menu, width cannot be changed (ecosystem task 166)
+- **Agent:** backend-dotnet
+- **Scope:** find the root cause (including ExplorerPatcher interference), hide the native taskbar reliably wherever a custom bar replaces it, add a bar context menu, make the width changeable (drag the inner edge and menu), version 26.12.23, rebuild release artifacts. No push or GitHub release yet.
+- **Done when:** unit tests pass, artifacts built, and on the user's PC: one taskbar per monitor, right-click opens the menu, width changes by drag and menu, and the native taskbar comes back on exit/pause/uninstall.
+- **Status (2026-12-23):** Fixed and built, not yet verified on the PC with the native taskbar replaced. Causes: leftover ExplorerPatcher registry values were treated as an active ExplorerPatcher (custom bar added beside the native one); hiding relied on auto-hide only; the bar had no menu of its own. 53 unit tests pass; x64 `--smoke` run: 72 px bar applied, menu opens, system state unchanged. Artifacts in `artifacts/out`. Open: on-PC checks, ARM64 hardware, push and release.

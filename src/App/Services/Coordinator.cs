@@ -7,7 +7,7 @@ using EntityVerticalTaskbar.Core;
 
 namespace EntityVerticalTaskbar.App.Services;
 
-/// <summary>Owns the plan: native bars (via registry settings), custom appbars, fallback auto-hide of the native bar, tint, restore.</summary>
+/// <summary>Owns the plan: native bars (via registry settings), custom appbars, hiding the native bar behind them, tint, restore.</summary>
 public sealed class Coordinator : IDisposable
 {
     readonly SettingsStore _store;
@@ -17,6 +17,8 @@ public sealed class Coordinator : IDisposable
     readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(500) };
     readonly DispatcherTimer _tintTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     readonly Dictionary<string, (AppBarWindow Bar, string Key)> _bars = [];
+    readonly DispatcherTimer _hideTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    HashSet<nint> _hiddenOn = [];
     readonly RunState _state;
     public AppSettings Settings { get; }
     public FeatureEngine Engine { get; }
@@ -28,6 +30,7 @@ public sealed class Coordinator : IDisposable
     public bool Paused { get; private set; }
     public string? SmokeMonitor { get; set; }
     public event Action? Updated;
+    public event Action? SettingsRequested, ExitRequested;
 
     public Coordinator(SettingsStore store, AppSettings settings, RunState state)
     {
@@ -37,6 +40,8 @@ public sealed class Coordinator : IDisposable
         _msg.AddHook(Hook);
         Native.WTSRegisterSessionNotification(_msg.Handle, 0);
         _debounce.Tick += (_, _) => { _debounce.Stop(); Apply(); };
+        // Explorer shows its taskbar again on its own (restart, Start menu, display changes).
+        _hideTimer.Tick += (_, _) => NativeBars.Show(_hiddenOn);
         _tintTimer.Tick += (_, _) => NativeTint.Apply(Monitors, Settings);
         Watcher.Changed += () => { Engine.ReapplyManaged(); Refresh(); NativeTint.Apply(Monitors, Settings); Updated?.Invoke(); };
     }
@@ -87,9 +92,9 @@ public sealed class Coordinator : IDisposable
 
         var customNeeded = CurrentPlan.Monitors.Any(p => p.Kind == BarKind.Custom && !Monitors.First(m => m.Id == p.Id).Primary);
         var multi = FeatureTable.Get("multi-display");
-        if (SmokeMonitor is null && NativeSupported && customNeeded && Monitors.Count > 1 && Engine.Effective(multi) != 0) Engine.Apply(multi, 0);
+        if (SmokeMonitor is null && NativeSupported && customNeeded && Monitors.Count > 1 && Engine.Read(multi) != 0) Engine.Apply(multi, 0);
 
-        HideNativeIfNeeded(CurrentPlan.Monitors.Any(p => p.HideNative));
+        HideNative(CurrentPlan.Monitors);
 
         var wanted = new Dictionary<string, (MonitorInfo Mon, BarConfig Cfg)>();
         foreach (var p in CurrentPlan.Monitors.Where(p => p.Kind == BarKind.Custom))
@@ -104,7 +109,13 @@ public sealed class Coordinator : IDisposable
             var key = $"{cfg}|{m.Bounds.Left},{m.Bounds.Top},{m.Bounds.Width},{m.Bounds.Height}|{m.Dpi}|{m.Handle}";
             if (_bars.TryGetValue(id, out var cur) && cur.Key == key) continue;
             if (cur.Bar is not null) Remove(id);
-            var bar = new AppBarWindow(m, cfg, Tracker, Monitors);
+            var bar = new AppBarWindow(m, cfg, Tracker, Monitors)
+            {
+                ThicknessChosen = t => SetThickness(id, t),
+                SettingsRequested = () => SettingsRequested?.Invoke(),
+                PauseRequested = Pause,
+                ExitRequested = () => ExitRequested?.Invoke(),
+            };
             bar.Show();
             _bars[id] = (bar, key);
         }
@@ -119,32 +130,66 @@ public sealed class Coordinator : IDisposable
         bar.Unregister(); bar.Close(); _bars.Remove(id);
     }
 
-    void HideNativeIfNeeded(bool hide)
+    void SetThickness(string monitorId, int value)
     {
-        var abd = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>() };
+        Settings.Profile(monitorId).Features["bar.thickness"] = new() { Managed = true, Value = value };
+        Save(); Apply();
+    }
+
+    void HideNative(IReadOnlyList<MonitorPlan> plan)
+    {
+        _hiddenOn = plan.Where(p => p.HideNative).Select(p => Monitors.First(m => m.Id == p.Id).Handle).ToHashSet();
+        // Auto-hide is one switch for every native bar, so it follows the primary monitor; it releases the reserved space.
+        if (Monitors.Any(m => m.Primary && _hiddenOn.Contains(m.Handle))) AutoHideNative(); else RestoreAutoHide(_state);
+        if (_hiddenOn.Count > 0)
+        {
+            _state.NativeHidden = true; _state.Save();
+            NativeBars.Show(_hiddenOn); _hideTimer.Start();
+        }
+        else ShowNative(_state);
+    }
+
+    void AutoHideNative()
+    {
+        var abd = TrayData();
         var cur = (int)Native.SHAppBarMessage(Native.ABM_GETSTATE, ref abd);
-        if (hide && !_state.NativeAutoHideChanged)
+        if (!_state.NativeAutoHideChanged)
         {
             _state.NativeAutoHideOriginal = (cur & Native.ABS_AUTOHIDE) != 0;
             _state.NativeAutoHideChanged = true; _state.Save();
-            abd.lParam = cur | Native.ABS_AUTOHIDE;
-            Native.SHAppBarMessage(Native.ABM_SETSTATE, ref abd);
         }
-        else if (!hide) RestoreNativeAutoHide();
+        if ((cur & Native.ABS_AUTOHIDE) != 0) return;
+        abd.lParam = cur | Native.ABS_AUTOHIDE;
+        Native.SHAppBarMessage(Native.ABM_SETSTATE, ref abd);
     }
 
-    public void RestoreNativeAutoHide()
+    static APPBARDATA TrayData() => new() { cbSize = Marshal.SizeOf<APPBARDATA>(), hWnd = Native.FindWindow("Shell_TrayWnd", null) };
+
+    static void RestoreAutoHide(RunState st)
     {
-        if (!_state.NativeAutoHideChanged) return;
-        var abd = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>() };
+        if (!st.NativeAutoHideChanged) return;
+        var abd = TrayData();
         var cur = (int)Native.SHAppBarMessage(Native.ABM_GETSTATE, ref abd);
-        abd.lParam = _state.NativeAutoHideOriginal ? cur | Native.ABS_AUTOHIDE : cur & ~Native.ABS_AUTOHIDE;
+        abd.lParam = st.NativeAutoHideOriginal ? cur | Native.ABS_AUTOHIDE : cur & ~Native.ABS_AUTOHIDE;
         Native.SHAppBarMessage(Native.ABM_SETSTATE, ref abd);
-        _state.NativeAutoHideChanged = false; _state.Save();
+        st.NativeAutoHideChanged = false; st.Save();
+    }
+
+    static void ShowNative(RunState st)
+    {
+        if (!st.NativeHidden) return;
+        NativeBars.Show(new HashSet<nint>());
+        st.NativeHidden = false; st.Save();
+    }
+
+    void RestoreNative()
+    {
+        _hideTimer.Stop();
+        ShowNative(_state); RestoreAutoHide(_state);
     }
 
     /// <summary>Removes bars and restores native state without exiting.</summary>
-    public void Pause() { Paused = true; RemoveAll(); NativeTint.Clear(); RestoreNativeAutoHide(); Engine.Suspend(); TrayIcons.Suspend(Settings); Updated?.Invoke(); }
+    public void Pause() { Paused = true; RemoveAll(); NativeTint.Clear(); RestoreNative(); Engine.Suspend(); TrayIcons.Suspend(Settings); Updated?.Invoke(); }
     public void Resume() { Paused = false; Engine.ApplyAllManaged(); TrayIcons.Reapply(Settings); Apply(); }
 
     void RemoveAll() { foreach (var id in _bars.Keys.ToList()) Remove(id); }
@@ -182,7 +227,7 @@ public sealed class Coordinator : IDisposable
     public void Dispose()
     {
         _debounce.Stop(); _tintTimer.Stop();
-        RemoveAll(); NativeTint.Clear(); RestoreNativeAutoHide();
+        RemoveAll(); NativeTint.Clear(); RestoreNative();
         if (Settings.RestoreOnExit) { Engine.Suspend(); TrayIcons.Suspend(Settings); }
         Save();
         _state.Dirty = false; _state.Save();
@@ -197,15 +242,9 @@ public sealed class Coordinator : IDisposable
         var s = store.Load(); var st = RunState.Load();
         new FeatureEngine(new RegistryStore(), s, new ThemeBroadcaster()).RestoreAll();
         TrayIcons.RestoreAll(s, false);
-        if (st.NativeAutoHideChanged)
-        {
-            var abd = new APPBARDATA { cbSize = Marshal.SizeOf<APPBARDATA>() };
-            var cur = (int)Native.SHAppBarMessage(Native.ABM_GETSTATE, ref abd);
-            abd.lParam = st.NativeAutoHideOriginal ? cur | Native.ABS_AUTOHIDE : cur & ~Native.ABS_AUTOHIDE;
-            Native.SHAppBarMessage(Native.ABM_SETSTATE, ref abd);
-        }
+        ShowNative(st); RestoreAutoHide(st);
         store.Save(s);
-        st.NativeAutoHideChanged = false; st.Dirty = false; st.Save();
+        st.Dirty = false; st.Save();
     }
 }
 

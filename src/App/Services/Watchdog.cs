@@ -8,6 +8,7 @@ public sealed class RunState
     public bool Dirty { get; set; }
     public bool NativeAutoHideChanged { get; set; }
     public bool NativeAutoHideOriginal { get; set; }
+    public bool NativeHidden { get; set; }
 
     public static RunState Load()
     {

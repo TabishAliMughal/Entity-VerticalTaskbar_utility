@@ -167,7 +167,24 @@ public class PlannerTests
     {
         var plan = Planner.Build([M("a", true, Edge.Left), M("b", false, Edge.Left)], false, false);
         Assert.All(plan.Monitors, m => Assert.Equal(BarKind.Custom, m.Kind));
-        Assert.True(plan.Monitors[0].HideNative);
+        Assert.All(plan.Monitors, m => Assert.True(m.HideNative));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NativeIsHiddenExactlyWhereACustomBarGoes(bool supported)
+    {
+        var plan = Planner.Build([M("a", true, Edge.Left, true), M("b", false, Edge.Bottom)], supported, false);
+        Assert.All(plan.Monitors, m => Assert.Equal(BarKind.Custom, m.Kind));
+        Assert.All(plan.Monitors, m => Assert.True(m.HideNative));
+    }
+
+    [Fact]
+    public void PrimaryWantingCustom_GetsItEvenOnTheNativeEdge()
+    {
+        var m = Assert.Single(Planner.Build([M("a", true, Edge.Left, true)], true, false).Monitors);
+        Assert.Equal((BarKind.Custom, true), (m.Kind, m.HideNative));
     }
 
     [Fact]
@@ -213,6 +230,14 @@ public class FilterAndCoexistenceTests
     }
 
     [Fact]
+    public void ExplorerPatcher_LeftoverRegistryWithoutModules_NotDetected()
+    {
+        Assert.Empty(CoexistenceDetector.Detect(new(S(), S("dxgi.dll"), S("ExplorerPatcher"))));
+        Assert.Single(CoexistenceDetector.Detect(new(S(), S(), S("ExplorerPatcher"))));
+        Assert.Single(CoexistenceDetector.Detect(new(S(), S("ExplorerPatcher (dxgi proxy)"), S())));
+    }
+
+    [Fact]
     public void CleanSystem_NothingDetected() => Assert.Empty(CoexistenceDetector.Detect(new(S("explorer"), S("dxgi.dll"), S())));
 }
 
@@ -245,6 +270,16 @@ public class BarConfigTests
 
 public class BarLogicTests
 {
+    [Theory]
+    [InlineData(Edge.Left, 96, 500, 1.0, 0, 96)]
+    [InlineData(Edge.Right, 1800, 500, 1.0, 0, 120)]
+    [InlineData(Edge.Top, 500, 150, 1.5, 0, 100)]
+    [InlineData(Edge.Bottom, 500, 1000, 1.0, 8, 64)]
+    [InlineData(Edge.Left, 5, 500, 1.0, 0, 24)]
+    [InlineData(Edge.Left, 900, 500, 1.0, 0, 160)]
+    public void DragResize_ThicknessFromPointer(Edge edge, int x, int y, double scale, int margin, int expected) =>
+        Assert.Equal(expected, BarSize.FromPointer(edge, (0, 0, 1920, 1080), (x, y), scale, margin));
+
     [Fact]
     public void Pinned_RunningReplacesLauncher_UnpinnedFollow()
     {

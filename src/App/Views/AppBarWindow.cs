@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -38,6 +39,13 @@ public sealed class AppBarWindow : Window
     int _hotkeyCount;
     bool _registered, _autoHide, _hidden, _fullscreen;
     RECT _shown;
+    int _menus;
+    int? _dragThickness;
+
+    public Action<int>? ThicknessChosen { get; init; }
+    public Action? SettingsRequested { get; init; }
+    public Action? PauseRequested { get; init; }
+    public Action? ExitRequested { get; init; }
 
     public Edge Edge => _cfg.Edge;
     public RECT Reserved => _shown;
@@ -107,8 +115,72 @@ public sealed class AppBarWindow : Window
             if (align == 2) Center(tasks, vertical); else tasks.VerticalAlignment = VerticalAlignment.Top;
             dock.Children.Add(tasks);
         }
-        _root.Child = dock;
+        var grid = new Grid();
+        grid.Children.Add(dock); grid.Children.Add(Grip());
+        _root.Child = grid;
+        _root.ContextMenu = BarMenu();
         MouseWheel += (_, e) => { if (_cfg.Scroll) CycleWindows(e.Delta < 0 ? 1 : -1); };
+    }
+
+    ContextMenu NewMenu()
+    {
+        var menu = new ContextMenu();
+        // The bar never takes focus, so the menu has to, or a click elsewhere would not close it.
+        menu.Opened += (_, _) => { _menus++; if (PresentationSource.FromVisual(menu) is HwndSource s) Native.SetForegroundWindow(s.Handle); };
+        menu.Closed += (_, _) => _menus--;
+        return menu;
+    }
+
+    static MenuItem Item(string header, Action click)
+    {
+        var i = new MenuItem { Header = header };
+        i.Click += (_, _) => click();
+        return i;
+    }
+
+    ContextMenu BarMenu()
+    {
+        var menu = NewMenu();
+        var size = new MenuItem { Header = _cfg.Vertical ? "Width" : "Height" };
+        foreach (var px in new[] { 40, 48, 64, 80, 96, 128, 160 })
+        {
+            var i = Item($"{px} px", () => Later(() => ThicknessChosen?.Invoke(px)));
+            i.IsChecked = px == _cfg.Thickness;
+            size.Items.Add(i);
+        }
+        menu.Items.Add(size);
+        menu.Items.Add(Item("Taskbar settings", () => SettingsRequested?.Invoke()));
+        menu.Items.Add(Item("Task Manager", () => Key(0x11, 0x10, 0x1B)));
+        menu.Items.Add(Item("Show desktop", () => Key(0x5B, 0x44)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Pause (restore Windows taskbar)", () => Later(() => PauseRequested?.Invoke())));
+        menu.Items.Add(Item("Exit", () => Later(() => ExitRequested?.Invoke())));
+        return menu;
+    }
+
+    // These actions close this window, so they run after the menu's own click handling.
+    void Later(Action a) => Dispatcher.BeginInvoke(a);
+
+    Thumb Grip()
+    {
+        var area = new FrameworkElementFactory(typeof(Border));
+        area.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        var grip = new Thumb { Template = new ControlTemplate(typeof(Thumb)) { VisualTree = area }, Cursor = _cfg.Vertical ? Cursors.SizeWE : Cursors.SizeNS };
+        AutomationProperties.SetName(grip, _cfg.Vertical ? "Drag to change width" : "Drag to change height");
+        if (_cfg.Vertical) { grip.Width = 5; grip.HorizontalAlignment = _cfg.Edge == Edge.Left ? HorizontalAlignment.Right : HorizontalAlignment.Left; }
+        else { grip.Height = 5; grip.VerticalAlignment = _cfg.Edge == Edge.Top ? VerticalAlignment.Bottom : VerticalAlignment.Top; }
+        grip.DragDelta += (_, _) =>
+        {
+            var p = System.Windows.Forms.Control.MousePosition;
+            _dragThickness = BarSize.FromPointer(_cfg.Edge, (_shown.Left, _shown.Top, _shown.Right, _shown.Bottom), (p.X, p.Y), _mon.Scale, _cfg.Margin);
+            Place(Sized(_shown, Pixels(_dragThickness.Value)));
+        };
+        grip.DragCompleted += (_, _) =>
+        {
+            var t = _dragThickness; _dragThickness = null;
+            if (t is int v && v != _cfg.Thickness) Later(() => ThicknessChosen?.Invoke(v));
+        };
+        return grip;
     }
 
     static void Center(FrameworkElement e, bool vertical)
@@ -190,7 +262,7 @@ public sealed class AppBarWindow : Window
         AutomationProperties.SetName(b, w.Title);
         b.Click += (_, _) => WindowTracker.Activate(w);
         b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle && _cfg.MiddleClose) WindowTracker.Close(w); };
-        var menu = new ContextMenu();
+        var menu = NewMenu();
         var restore = new MenuItem { Header = "Restore / activate" }; restore.Click += (_, _) => WindowTracker.Activate(w);
         var close = new MenuItem { Header = "Close window" }; close.Click += (_, _) => WindowTracker.Close(w);
         menu.Items.Add(restore); menu.Items.Add(close);
@@ -265,6 +337,11 @@ public sealed class AppBarWindow : Window
         yield return $"hotkeys={_hotkeyCount}/9 (enabled={_cfg.Hotkeys})";
         yield return $"pinned slots={_slots.Count(s => s.PinnedPath is not null)} icons={_cfg.PinnedPaths.Count(p => PinIcon(p) is not null)}/{_cfg.PinnedPaths.Count}";
         yield return $"doubleclick={_cfg.DoubleClick} iconAnim={_cfg.IconAnim}";
+        Native.GetWindowRect(_src!.Handle, out var wr);
+        yield return $"thickness={_cfg.Thickness} window={wr.Width}x{wr.Height} scale={_mon.Scale}";
+        _root.ContextMenu!.PlacementTarget = _root; _root.ContextMenu.IsOpen = true;
+        yield return $"menu={(_root.ContextMenu.IsOpen ? "opens" : "closed")} items={_root.ContextMenu.Items.Count}";
+        _root.ContextMenu.IsOpen = false;
         var w = Mine.FirstOrDefault();
         if (!_cfg.Thumbnails || w is null) { yield return "thumbnail=skipped"; yield break; }
         var ok = _pop.ShowFor(w.Hwnd, _cfg.Edge, _shown, _mon.Bounds);
@@ -337,7 +414,21 @@ public sealed class AppBarWindow : Window
         SetPos();
     }
 
-    int Thickness => (int)Math.Round(_cfg.Thickness * _mon.Scale) + (int)Math.Round(_cfg.Margin * 2 * _mon.Scale);
+    int Thickness => Pixels(_cfg.Thickness);
+
+    int Pixels(int thickness) => (int)Math.Round(thickness * _mon.Scale) + (int)Math.Round(_cfg.Margin * 2 * _mon.Scale);
+
+    RECT Sized(RECT r, int t)
+    {
+        switch (_cfg.Edge)
+        {
+            case Edge.Left: r.Right = r.Left + t; break;
+            case Edge.Right: r.Left = r.Right - t; break;
+            case Edge.Top: r.Bottom = r.Top + t; break;
+            default: r.Top = r.Bottom - t; break;
+        }
+        return r;
+    }
 
     void SetPos()
     {
@@ -345,47 +436,24 @@ public sealed class AppBarWindow : Window
         var h = _src.Handle;
         var abd = Data(h);
         abd.rc = _mon.Bounds;
-        var t = Thickness;
-        switch (_cfg.Edge)
-        {
-            case Edge.Left: abd.rc.Right = abd.rc.Left + t; break;
-            case Edge.Right: abd.rc.Left = abd.rc.Right - t; break;
-            case Edge.Top: abd.rc.Bottom = abd.rc.Top + t; break;
-            default: abd.rc.Top = abd.rc.Bottom - t; break;
-        }
+        abd.rc = Sized(abd.rc, Thickness);
         if (!_autoHide)
         {
             Native.SHAppBarMessage(Native.ABM_QUERYPOS, ref abd);
-            switch (_cfg.Edge)
-            {
-                case Edge.Left: abd.rc.Right = abd.rc.Left + t; break;
-                case Edge.Right: abd.rc.Left = abd.rc.Right - t; break;
-                case Edge.Top: abd.rc.Bottom = abd.rc.Top + t; break;
-                default: abd.rc.Top = abd.rc.Bottom - t; break;
-            }
+            abd.rc = Sized(abd.rc, Thickness);
             Native.SHAppBarMessage(Native.ABM_SETPOS, ref abd);
         }
         _shown = abd.rc;
         Place(_hidden && _autoHide ? Collapsed(abd.rc) : abd.rc);
     }
 
-    RECT Collapsed(RECT r)
-    {
-        const int strip = 2;
-        switch (_cfg.Edge)
-        {
-            case Edge.Left: r.Right = r.Left + strip; break;
-            case Edge.Right: r.Left = r.Right - strip; break;
-            case Edge.Top: r.Bottom = r.Top + strip; break;
-            default: r.Top = r.Bottom - strip; break;
-        }
-        return r;
-    }
+    RECT Collapsed(RECT r) => Sized(r, 2);
 
     void Place(RECT r) => Native.SetWindowPos(_src!.Handle, -1, r.Left, r.Top, r.Width, r.Height, 0x10);
 
     void CheckHover()
     {
+        if (_menus > 0 || _dragThickness is not null) return;
         var p = System.Windows.Forms.Control.MousePosition;
         var inside = p.X >= _shown.Left && p.X < _shown.Right && p.Y >= _shown.Top && p.Y < _shown.Bottom;
         if (inside == !_hidden) return;
