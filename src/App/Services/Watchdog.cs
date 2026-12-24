@@ -9,6 +9,8 @@ public sealed class RunState
     public bool NativeAutoHideChanged { get; set; }
     public bool NativeAutoHideOriginal { get; set; }
     public bool NativeHidden { get; set; }
+    public Dictionary<string, int?> Lent { get; set; } = [];
+    public bool SecondaryShownWhileOff { get; set; }
 
     public static RunState Load()
     {

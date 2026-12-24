@@ -45,6 +45,47 @@ public class EngineTests
         Assert.Equal(3, reg.GetDword(Pos.Path!, Pos.Name!));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(null)]
+    public void BorrowThenReturn_GivesBackExactValue(int? before)
+    {
+        var reg = new FakeRegistry(); if (before is int b) reg.SetDword(Pos.Path!, Pos.Name!, b);
+        var e = new FeatureEngine(reg, new AppSettings());
+        e.Borrow(Pos, 3, () => { }); e.Borrow(Pos, 3, () => { });
+        Assert.Equal(3, reg.GetDword(Pos.Path!, Pos.Name!));
+        Assert.Equal(before ?? 3, e.Effective(Pos));
+        e.Return(Pos, () => { });
+        Assert.Equal(before, reg.GetDword(Pos.Path!, Pos.Name!));
+    }
+
+    [Fact]
+    public void ChoiceMadeWhileBorrowed_IsAppliedOnReturn()
+    {
+        var reg = new FakeRegistry(); reg.SetDword(Pos.Path!, Pos.Name!, 0);
+        var e = new FeatureEngine(reg, new AppSettings());
+        e.Borrow(Pos, 3, () => { });
+        e.Apply(Pos, 2); e.ReapplyManaged();
+        Assert.Equal(3, reg.GetDword(Pos.Path!, Pos.Name!));
+        e.Return(Pos, () => { });
+        Assert.Equal(2, reg.GetDword(Pos.Path!, Pos.Name!));
+        e.RestoreOriginal(Pos);
+        Assert.Equal(0, reg.GetDword(Pos.Path!, Pos.Name!));
+    }
+
+    [Fact]
+    public void RestoreWhileBorrowed_ReturnsTrueOriginal()
+    {
+        var reg = new FakeRegistry(); reg.SetDword(Pos.Path!, Pos.Name!, 0);
+        var e = new FeatureEngine(reg, new AppSettings());
+        e.Apply(Pos, 2);
+        e.Borrow(Pos, 3, () => { });
+        e.RestoreAll();
+        Assert.Equal(3, reg.GetDword(Pos.Path!, Pos.Name!));
+        e.Return(Pos, () => { });
+        Assert.Equal(0, reg.GetDword(Pos.Path!, Pos.Name!));
+    }
+
     sealed class StuckRegistry : IRegistryStore
     {
         public int? GetDword(string p, string n) => null;

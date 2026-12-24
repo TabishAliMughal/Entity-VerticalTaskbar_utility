@@ -349,7 +349,8 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Status (2026-12-24):** Fixed and built (`artifacts/out/EntityVerticalTaskbar-26.12.24-x64-setup.exe`). Causes: Windows denies writes to `TaskbarDa` (unhandled `UnauthorizedAccessException`, choice saved by the crash handler); `UninstallSilent` called from an `[UninstallDelete]` Check, which runs during Setup. 55 tests pass; app and installer script verified on this PC with scratch data and a test AppId. Open: user's on-PC check, interactive uninstall prompt, ARM64 build.
 - **Update (2026-12-24):** ARM64 setup and both portable zips built, `SHA256SUMS.txt` regenerated; 55 tests pass; x64 portable zip `--smoke` passed. ARM64 not run (no ARM hardware).
 
-### 48. [ ] Hidden native bar keeps its reserved strip on the primary monitor
+### 48. [x] Hidden native bar keeps its reserved strip on the primary monitor
 - **Agent:** backend-dotnet
 - **Found (2026-12-24, build 26300, native bar on the left):** with a custom bar on the primary at any edge, `ABM_SETSTATE` auto-hide plus hiding the window leaves the native 48 px reserved.
 - **Done when:** the primary work area loses only the custom bar's thickness, and it is restored on exit, kill plus `--restore`.
+- **Result (2026-12-24):** Fixed: Windows ignores auto-hide unless its bar is at the bottom, so the app borrows `TaskbarLocation` (and `MMTaskbarEnabled` for a second monitor) and returns both on pause, exit and `--restore`. Verified on two monitors, all four edges, clean session end and kill plus `--restore`; 59 tests pass.

@@ -28,6 +28,8 @@ public partial class App : Application
         var smoke = e.Args.Contains("--smoke") || e.Args.Contains("--smoke-ui");
         var state = RunState.Load();
         var settings = _store.Load();
+        // Left over from a killed run: give the native bars back before planning again.
+        Coordinator.ReturnNative(state, new FeatureEngine(new RegistryStore(), settings, new ThemeBroadcaster()) { Lent = state.Lent });
         if (state.Dirty) { new FeatureEngine(new RegistryStore(), settings, new ThemeBroadcaster()).Suspend(); TrayIcons.Suspend(settings); }
         if (smoke) { settings = new AppSettings { RestoreOnExit = true }; Smoke(settings); }
 

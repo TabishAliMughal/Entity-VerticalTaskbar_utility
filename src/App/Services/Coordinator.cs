@@ -19,6 +19,7 @@ public sealed class Coordinator : IDisposable
     readonly Dictionary<string, (AppBarWindow Bar, string Key)> _bars = [];
     readonly DispatcherTimer _hideTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     HashSet<nint> _hiddenOn = [];
+    bool _autoHideWanted;
     readonly RunState _state;
     public AppSettings Settings { get; }
     public FeatureEngine Engine { get; }
@@ -35,13 +36,13 @@ public sealed class Coordinator : IDisposable
     public Coordinator(SettingsStore store, AppSettings settings, RunState state)
     {
         _store = store; Settings = settings; _state = state;
-        Engine = new FeatureEngine(_reg, settings, new ThemeBroadcaster());
+        Engine = new FeatureEngine(_reg, settings, new ThemeBroadcaster()) { Lent = state.Lent };
         _msg = new HwndSource(new HwndSourceParameters("EntityVT.Coordinator") { WindowStyle = unchecked((int)0x80000000), Width = 0, Height = 0 });
         _msg.AddHook(Hook);
         Native.WTSRegisterSessionNotification(_msg.Handle, 0);
         _debounce.Tick += (_, _) => { _debounce.Stop(); Apply(); };
         // Explorer shows its taskbar again on its own (restart, Start menu, display changes).
-        _hideTimer.Tick += (_, _) => NativeBars.Show(_hiddenOn);
+        _hideTimer.Tick += (_, _) => { NativeBars.Show(_hiddenOn); if (_autoHideWanted) AutoHideNative(); };
         _tintTimer.Tick += (_, _) => NativeTint.Apply(Monitors, Settings);
         Watcher.Changed += () => { Engine.ReapplyManaged(); Refresh(); NativeTint.Apply(Monitors, Settings); Updated?.Invoke(); };
     }
@@ -91,8 +92,11 @@ public sealed class Coordinator : IDisposable
             : Planner.Build(Monitors.Select(Wish).ToList(), NativeSupported, Settings.CustomEverywhere);
 
         var customNeeded = CurrentPlan.Monitors.Any(p => p.Kind == BarKind.Custom && !Monitors.First(m => m.Id == p.Id).Primary);
-        var multi = FeatureTable.Get("multi-display");
-        if (SmokeMonitor is null && NativeSupported && customNeeded && Monitors.Count > 1 && Engine.Read(multi) != 0) Engine.Apply(multi, 0);
+        // Explorer can still show a second taskbar with "all displays" off, and drops it on the next layout change.
+        if (!_state.NativeHidden && Engine.Read(Multi) == 0 && Native.FindWindow("Shell_SecondaryTrayWnd", null) != 0)
+        { _state.SecondaryShownWhileOff = true; _state.Save(); }
+        if (SmokeMonitor is null && NativeSupported && customNeeded && Monitors.Count > 1) Engine.Borrow(Multi, 0, _state.Save);
+        else Engine.Return(Multi, _state.Save);
 
         HideNative(CurrentPlan.Monitors);
 
@@ -140,13 +144,20 @@ public sealed class Coordinator : IDisposable
     {
         _hiddenOn = plan.Where(p => p.HideNative).Select(p => Monitors.First(m => m.Id == p.Id).Handle).ToHashSet();
         // Auto-hide is one switch for every native bar, so it follows the primary monitor; it releases the reserved space.
-        if (Monitors.Any(m => m.Primary && _hiddenOn.Contains(m.Handle))) AutoHideNative(); else RestoreAutoHide(_state);
+        _autoHideWanted = Monitors.Any(m => m.Primary && _hiddenOn.Contains(m.Handle));
+        if (_autoHideWanted)
+        {
+            // Windows only auto-hides a bottom taskbar, so borrow the position while our bar replaces it.
+            if (Engine.Read(Position) is not null) Engine.Borrow(Position, (int)Edge.Bottom, _state.Save);
+            AutoHideNative();
+        }
+        else { RestoreAutoHide(_state); Engine.Return(Position, _state.Save); }
         if (_hiddenOn.Count > 0)
         {
             _state.NativeHidden = true; _state.Save();
             NativeBars.Show(_hiddenOn); _hideTimer.Start();
         }
-        else ShowNative(_state);
+        else { _hideTimer.Stop(); ShowNative(_state); }
     }
 
     void AutoHideNative()
@@ -184,9 +195,39 @@ public sealed class Coordinator : IDisposable
 
     void RestoreNative()
     {
-        _hideTimer.Stop();
-        ShowNative(_state); RestoreAutoHide(_state);
+        _hideTimer.Stop(); _autoHideWanted = false;
+        ReturnNative(_state, Engine);
     }
+
+    static FeatureDef Position => FeatureTable.Get("position");
+    static FeatureDef Multi => FeatureTable.Get("multi-display");
+
+    /// <summary>Shows the native bars and gives back auto-hide, position and "all displays" as they were.</summary>
+    public static void ReturnNative(RunState st, FeatureEngine engine)
+    {
+        ShowNative(st); RestoreAutoHide(st);
+        if (st.Lent.Count > 0)
+        {
+            engine.Return(Position, st.Save); engine.Return(Multi, st.Save);
+            NotifyTray();
+        }
+        if (!st.SecondaryShownWhileOff) return;
+        Thread.Sleep(1500); // let Explorer finish the layout change before looking
+        if (engine.Read(Multi) == 0 && Native.FindWindow("Shell_SecondaryTrayWnd", null) == 0)
+        {
+            var reg = new RegistryStore();
+            try
+            {
+                reg.SetDword(Multi.Path!, Multi.Name!, 1); NotifyTray();
+                for (var i = 0; i < 50 && Native.FindWindow("Shell_SecondaryTrayWnd", null) == 0; i++) Thread.Sleep(100);
+                Thread.Sleep(1500);
+            }
+            finally { reg.SetDword(Multi.Path!, Multi.Name!, 0); } // no notify: the bar stays, as we found it
+        }
+        st.SecondaryShownWhileOff = false; st.Save();
+    }
+
+    static void NotifyTray() => Native.SendMessageTimeout(0xFFFF, Native.WM_SETTINGCHANGE, 0, "TraySettings", 2, 1000, out _);
 
     /// <summary>Removes bars and restores native state without exiting.</summary>
     public void Pause() { Paused = true; RemoveAll(); NativeTint.Clear(); RestoreNative(); Engine.Suspend(); TrayIcons.Suspend(Settings); Updated?.Invoke(); }
@@ -240,9 +281,10 @@ public sealed class Coordinator : IDisposable
     public static void RestoreFromDisk(SettingsStore store)
     {
         var s = store.Load(); var st = RunState.Load();
-        new FeatureEngine(new RegistryStore(), s, new ThemeBroadcaster()).RestoreAll();
+        var engine = new FeatureEngine(new RegistryStore(), s, new ThemeBroadcaster()) { Lent = st.Lent };
+        ReturnNative(st, engine);
+        engine.RestoreAll();
         TrayIcons.RestoreAll(s, false);
-        ShowNative(st); RestoreAutoHide(st);
         store.Save(s);
         st.Dirty = false; st.Save();
     }

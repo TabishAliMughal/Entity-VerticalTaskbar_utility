@@ -30,6 +30,33 @@ public sealed class FeatureEngine(IRegistryStore reg, AppSettings settings, IThe
 
     public int? Read(FeatureDef f) => f.Path is null ? null : reg.GetDword(f.Path, f.Name!);
 
+    /// <summary>Values the app has borrowed to make room for its own bar: feature id to the value to give back.</summary>
+    public IDictionary<string, int?> Lent { get; set; } = new Dictionary<string, int?>();
+
+    public void Borrow(FeatureDef f, int value, Action save)
+    {
+        if (BlockedFeatures.Contains(f.Id)) return;
+        var cur = Read(f);
+        if (!Lent.ContainsKey(f.Id))
+        {
+            if (cur == value) return;
+            Lent[f.Id] = cur; save();
+        }
+        if (cur != value && !Refusal.Try(() => reg.SetDword(f.Path!, f.Name!, value))) Refuse(f);
+    }
+
+    /// <summary>Gives a borrowed value back; a choice the user made meanwhile wins over the old value.</summary>
+    public void Return(FeatureDef f, Action save)
+    {
+        if (!Lent.TryGetValue(f.Id, out var original)) return;
+        var chosen = Chosen(f) ?? original;
+        Lent.Remove(f.Id);
+        Write(f, chosen);
+        save();
+    }
+
+    int? Chosen(FeatureDef f) => settings.Features.TryGetValue(f.Id, out var st) && st is { Managed: true } ? st.Value : null;
+
     public FeatureStatus Status(FeatureDef f)
     {
         if (BlockedFeatures.Contains(f.Id)) return FeatureStatus.Blocked;
@@ -37,16 +64,18 @@ public sealed class FeatureEngine(IRegistryStore reg, AppSettings settings, IThe
         return _failed.Contains(f.Id) ? FeatureStatus.Unavailable : FeatureStatus.Available;
     }
 
-    public int Effective(FeatureDef f) => Read(f) ?? f.WindowsDefault;
+    public int Effective(FeatureDef f) => (Lent.TryGetValue(f.Id, out var lent) ? Chosen(f) ?? lent : Read(f)) ?? f.WindowsDefault;
 
     public bool Apply(FeatureDef f, int value)
     {
         if (f.Mechanism != Mechanism.Registry || Status(f) != FeatureStatus.Available) return false;
         value = Math.Clamp(value, f.Min, f.Choices is null ? f.Max : int.MaxValue);
         var st = settings.State(f.Id);
-        if (!st.HasSavedOriginal) { st.SavedOriginal = Read(f); st.HasSavedOriginal = true; }
+        var isLent = Lent.TryGetValue(f.Id, out var lent);
+        if (!st.HasSavedOriginal) { st.SavedOriginal = isLent ? lent : Read(f); st.HasSavedOriginal = true; }
         st.Managed = true;
         st.Value = value;
+        if (isLent) return true;
         if (!Refusal.Try(() => reg.SetDword(f.Path!, f.Name!, value)) || Read(f) != value)
         {
             // Forget the choice, or every later start would try the same write again.
@@ -63,6 +92,7 @@ public sealed class FeatureEngine(IRegistryStore reg, AppSettings settings, IThe
 
     void Write(FeatureDef f, int? value)
     {
+        if (Lent.ContainsKey(f.Id)) { Lent[f.Id] = value; return; }
         if (Read(f) == value) return;
         if (!Refusal.Try(() => { if (value is int v) reg.SetDword(f.Path!, f.Name!, v); else reg.Delete(f.Path!, f.Name!); })) Refuse(f);
     }
