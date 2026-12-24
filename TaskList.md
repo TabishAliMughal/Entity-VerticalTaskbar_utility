@@ -25,11 +25,12 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 ### 3. [x] Spike S2: native setting control and "show taskbar on all displays"
 - **Result (2026-12-07):** PASS. `Explorer\Advanced\TaskbarLocation`, `TaskbarAl`, `MMTaskbarEnabled` apply live without restart, from a normal user process, global only. See `docs/spikes.md`.
 
-### 4. [ ] Spike S3: appbar window on a secondary monitor
+### 4. [x] Spike S3: appbar window on a secondary monitor
 - **Depends on:** 1
 - **Scope:** `docs/spikes.md` S3: WPF appbar via `SHAppBarMessage` on each of the 4 edges; maximised windows respect the work area; coexistence with the native bar, including the native bar at a different edge on the primary (hybrid).
 - **Done when:** result recorded.
 - **Reconciled (2026-12-14):** Open: only the top edge on the single attached monitor was run (`--smoke`); left/right/bottom, secondary monitors and hybrid with a native bar on another edge need a second monitor.
+- **Result (2026-12-24):** Recorded in `docs/spikes.md` S3: all four edges on two monitors pass; hybrid on the primary fails (hidden native bar keeps its strip, task 48). Maximised windows judged by the work area.
 
 ### 5. [ ] Spike S4: task button enumeration and actions
 - **Depends on:** 4
@@ -130,6 +131,7 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Scope:** `AppBarWindow` registering with `SHAppBarMessage`, edge, thickness in DIPs scaled per monitor, unregister on every exit path, work-area correctness, watchdog state file.
 - **Done when:** a bar on each edge on each monitor, maximised windows stop at the bar, no leftover reserved strip after exit or kill.
 - **Reconciled (2026-12-14):** Open: top edge verified once (work area reserved and released, `docs/screenshots/custom-bar-top.png`); other edges, secondary monitors and kill-recovery unverified.
+- **Update (2026-12-24):** Four edges on two monitors and kill recovery pass (`docs/spikes.md` S3). Open: the primary strip left by the hidden native bar (task 48); maximised windows not observed directly.
 
 ### 21. [ ] Window tracker (task buttons data source)
 - **Status (2026-12-11):** `WindowTracker` + filter unit tests; live list visible in the smoke screenshot. 200 ms timing and monitor moves not measured.
@@ -285,6 +287,7 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Scope:** measure idle CPU and working set with 3 bars and the registry watcher; fix leaks, timers, per-frame work.
 - **Done when:** idle CPU under 0.5% and working set under 80 MB with 3 bars, results in `docs/perf.md`.
 - **Reconciled (2026-12-14):** Open: idle CPU and working set not measured.
+- **Update (2026-12-24):** `docs/perf.md`: CPU 0.23% of one core (met), working set 134 MB (over 80 MB), two bars only. Open: memory budget, three-bar run.
 
 ### 40. [ ] Accessibility and localisation scaffold
 - **Status (2026-12-11):** UI Automation names set on controls; resource-file localisation not done; Accessibility Insights not run.
@@ -344,3 +347,9 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Agent:** backend-dotnet
 - **Done when:** a refused setting shows a message instead of crashing (also after upgrading from the broken state), the installer runs without the error, and the user confirms both on their PC.
 - **Status (2026-12-24):** Fixed and built (`artifacts/out/EntityVerticalTaskbar-26.12.24-x64-setup.exe`). Causes: Windows denies writes to `TaskbarDa` (unhandled `UnauthorizedAccessException`, choice saved by the crash handler); `UninstallSilent` called from an `[UninstallDelete]` Check, which runs during Setup. 55 tests pass; app and installer script verified on this PC with scratch data and a test AppId. Open: user's on-PC check, interactive uninstall prompt, ARM64 build.
+- **Update (2026-12-24):** ARM64 setup and both portable zips built, `SHA256SUMS.txt` regenerated; 55 tests pass; x64 portable zip `--smoke` passed. ARM64 not run (no ARM hardware).
+
+### 48. [ ] Hidden native bar keeps its reserved strip on the primary monitor
+- **Agent:** backend-dotnet
+- **Found (2026-12-24, build 26300, native bar on the left):** with a custom bar on the primary at any edge, `ABM_SETSTATE` auto-hide plus hiding the window leaves the native 48 px reserved.
+- **Done when:** the primary work area loses only the custom bar's thickness, and it is restored on exit, kill plus `--restore`.
