@@ -329,6 +329,7 @@ Status: [x] done, [ ] pending. This is the only task record (never put tasks or 
 - **Scope:** GitHub Actions release job (both architectures, sign, checksums, notes), `YY.MM.DD` tag, make the repo public if decided, release notes with the known limits.
 - **Done when:** release published with signed installers, portable zips and checksums; details in `docs/release.md`.
 - **Reconciled (2026-12-14):** Open: workflows fixed (`b1d2717`, actionlint clean) but never run; release not created yet.
+- **Update (2026-12-24):** v26.12.24 published by the release workflow, unsigned, with checksums and known limits. Open: signed installers, tasks 38 to 41 and 43.
 
 ### 45. [ ] Docs and README close-out
 - **Agent:** product-planner

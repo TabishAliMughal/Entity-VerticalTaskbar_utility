@@ -1,6 +1,6 @@
 # Entity Vertical Taskbar
 
-A free, open-source (MIT) Windows 11 utility that sets the taskbar position (left, right, top, bottom), colour, transparency and icon alignment separately for every attached monitor, and exposes every taskbar, tray and Start option Windows offers as a checkbox you can turn on, change or restore. No DLL injection, no explorer patching. Distributed as signed installers and a portable zip on GitHub releases (not on the Microsoft Store).
+A free, open-source (MIT) Windows 11 utility that sets the taskbar position (left, right, top, bottom), colour, transparency and icon alignment separately for every attached monitor, and exposes every taskbar, tray and Start option Windows offers as a checkbox you can turn on, change or restore. No DLL injection, no explorer patching. Distributed as installers and portable zips on [GitHub releases](https://github.com/TabishAliMughal/Entity-VerticalTaskbar_utility/releases) (not on the Microsoft Store). The builds are not signed yet, so Windows SmartScreen warns on first run.
 
 Status: build 26.12.24, unsigned. The docs live in the Entity root repo (TabishAliMughal/Entity) at `Utilities/Entity-VerticalTaskbar_utility/docs/`. Clean-VM and multi-monitor verification is still open (see `docs/test-plan.md`).
 
