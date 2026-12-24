@@ -214,12 +214,12 @@ public sealed class Coordinator : IDisposable
         var h = Native.FindWindow("Shell_TrayWnd", null);
         if (h == 0) return false;
         Native.GetWindowRect(h, out var before);
-        _reg.SetDword(f.Path!, f.Name!, cur == 1 ? 3 : 1);
+        if (!Refusal.Try(() => _reg.SetDword(f.Path!, f.Name!, cur == 1 ? 3 : 1))) return false;
         await Task.Delay(2000);
         h = Native.FindWindow("Shell_TrayWnd", null);
         Native.GetWindowRect(h, out var after);
         var moved = before.Top != after.Top || before.Left != after.Left || before.Right != after.Right;
-        if (orig is int o) _reg.SetDword(f.Path!, f.Name!, o); else _reg.Delete(f.Path!, f.Name!);
+        Refusal.Try(() => { if (orig is int o) _reg.SetDword(f.Path!, f.Name!, o); else _reg.Delete(f.Path!, f.Name!); });
         Settings.NativePositionSupported = moved; Save();
         return moved;
     }
@@ -267,26 +267,23 @@ public static class TrayIcons
         return r.OrderBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public static void Set(AppSettings s, string key, bool promoted)
+    public static bool Set(AppSettings s, string key, bool promoted) => Refusal.Try(() => SetCore(s, key, promoted));
+
+    static void SetCore(AppSettings s, string key, bool promoted)
     {
         var st = s.State("tray:" + key);
         using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey($@"{Root}\{key}", true);
         if (k is null) return;
         if (!st.HasSavedOriginal) { st.SavedOriginal = k.GetValue("IsPromoted") as int?; st.HasSavedOriginal = true; }
-        st.Managed = true; st.Value = promoted ? 1 : 0;
         k.SetValue("IsPromoted", promoted ? 1 : 0, Microsoft.Win32.RegistryValueKind.DWord);
+        st.Managed = true; st.Value = promoted ? 1 : 0;
     }
 
     public static void RestoreAll(AppSettings s, bool windowsDefault)
     {
         foreach (var (id, st) in s.Features.Where(f => f.Key.StartsWith("tray:", StringComparison.Ordinal)).ToList())
         {
-            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey($@"{Root}\{id[5..]}", true);
-            if (k is not null)
-            {
-                if (!windowsDefault && st.HasSavedOriginal && st.SavedOriginal is int v) k.SetValue("IsPromoted", v, Microsoft.Win32.RegistryValueKind.DWord);
-                else k.DeleteValue("IsPromoted", false);
-            }
+            Put(id[5..], !windowsDefault && st.HasSavedOriginal ? st.SavedOriginal : null);
             s.Features.Remove(id);
         }
     }
@@ -295,27 +292,19 @@ public static class TrayIcons
     {
         foreach (var (id, st) in s.Features.Where(f => f.Key.StartsWith("tray:", StringComparison.Ordinal)))
         {
-            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey($@"{Root}\{id[5..]}", true);
-            if (st.HasSavedOriginal && st.SavedOriginal is int v) k?.SetValue("IsPromoted", v, Microsoft.Win32.RegistryValueKind.DWord); else k?.DeleteValue("IsPromoted", false);
+            Put(id[5..], st.HasSavedOriginal ? st.SavedOriginal : null);
         }
     }
 
     public static void Reapply(AppSettings s)
     {
         foreach (var (id, st) in s.Features.Where(f => f.Key.StartsWith("tray:", StringComparison.Ordinal) && f.Value.Value is not null))
-        {
-            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey($@"{Root}\{id[5..]}", true);
-            k?.SetValue("IsPromoted", st.Value!.Value, Microsoft.Win32.RegistryValueKind.DWord);
-        }
+            Put(id[5..], st.Value);
     }
 
-    public static void Restore(AppSettings s, string key) => RestoreOne(s, key);
-    static void RestoreOne(AppSettings s, string key)
+    static void Put(string key, int? value) => Refusal.Try(() =>
     {
-        var id = "tray:" + key;
-        if (!s.Features.TryGetValue(id, out var st)) return;
         using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey($@"{Root}\{key}", true);
-        if (st.HasSavedOriginal && st.SavedOriginal is int v) k?.SetValue("IsPromoted", v, Microsoft.Win32.RegistryValueKind.DWord); else k?.DeleteValue("IsPromoted", false);
-        s.Features.Remove(id);
-    }
+        if (value is int v) k?.SetValue("IsPromoted", v, Microsoft.Win32.RegistryValueKind.DWord); else k?.DeleteValue("IsPromoted", false);
+    });
 }

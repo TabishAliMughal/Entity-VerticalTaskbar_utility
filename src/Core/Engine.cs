@@ -9,11 +9,24 @@ public interface IRegistryStore
 
 public interface IThemeBroadcaster { void Broadcast(); }
 
+public static class Refusal
+{
+    /// <summary>Runs a settings write; false when Windows refuses it (e.g. the UCPD driver protects TaskbarDa).</summary>
+    public static bool Try(Action write)
+    {
+        try { write(); return true; }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException) { return false; }
+    }
+}
+
 /// <summary>Reads, applies and restores native registry features. Never writes unless the feature is managed and available.</summary>
 public sealed class FeatureEngine(IRegistryStore reg, AppSettings settings, IThemeBroadcaster? broadcaster = null)
 {
     public ISet<string> BlockedFeatures { get; set; } = new HashSet<string>();
     readonly HashSet<string> _failed = [];
+
+    /// <summary>Raised once per feature when Windows does not accept a change.</summary>
+    public event Action<FeatureDef>? Refused;
 
     public int? Read(FeatureDef f) => f.Path is null ? null : reg.GetDword(f.Path, f.Name!);
 
@@ -34,10 +47,24 @@ public sealed class FeatureEngine(IRegistryStore reg, AppSettings settings, IThe
         if (!st.HasSavedOriginal) { st.SavedOriginal = Read(f); st.HasSavedOriginal = true; }
         st.Managed = true;
         st.Value = value;
-        reg.SetDword(f.Path!, f.Name!, value);
-        if (reg.GetDword(f.Path!, f.Name!) != value) { _failed.Add(f.Id); return false; }
+        if (!Refusal.Try(() => reg.SetDword(f.Path!, f.Name!, value)) || Read(f) != value)
+        {
+            // Forget the choice, or every later start would try the same write again.
+            st.Managed = false; st.Value = null;
+            if (Read(f) == st.SavedOriginal) { st.HasSavedOriginal = false; st.SavedOriginal = null; }
+            Refuse(f);
+            return false;
+        }
         if (f.BroadcastTheme) broadcaster?.Broadcast();
         return true;
+    }
+
+    void Refuse(FeatureDef f) { if (_failed.Add(f.Id)) Refused?.Invoke(f); }
+
+    void Write(FeatureDef f, int? value)
+    {
+        if (Read(f) == value) return;
+        if (!Refusal.Try(() => { if (value is int v) reg.SetDword(f.Path!, f.Name!, v); else reg.Delete(f.Path!, f.Name!); })) Refuse(f);
     }
 
     /// <summary>Puts back the value found before the first change (or removes it if it was absent).</summary>
@@ -45,10 +72,7 @@ public sealed class FeatureEngine(IRegistryStore reg, AppSettings settings, IThe
     {
         if (f.Path is null) return;
         var st = settings.State(f.Id);
-        if (st.HasSavedOriginal)
-        {
-            if (st.SavedOriginal is int v) reg.SetDword(f.Path, f.Name!, v); else reg.Delete(f.Path, f.Name!);
-        }
+        if (st.HasSavedOriginal) Write(f, st.SavedOriginal);
         st.Managed = false; st.Value = null; st.HasSavedOriginal = false; st.SavedOriginal = null;
         if (f.BroadcastTheme) broadcaster?.Broadcast();
     }
@@ -56,7 +80,7 @@ public sealed class FeatureEngine(IRegistryStore reg, AppSettings settings, IThe
     public void RestoreWindowsDefault(FeatureDef f)
     {
         if (f.Path is null) return;
-        reg.Delete(f.Path, f.Name!);
+        Write(f, null);
         var st = settings.State(f.Id);
         st.Managed = false; st.Value = null;
         if (f.BroadcastTheme) broadcaster?.Broadcast();
@@ -79,7 +103,7 @@ public sealed class FeatureEngine(IRegistryStore reg, AppSettings settings, IThe
         foreach (var f in FeatureTable.All.Where(x => x.Mechanism == Mechanism.Registry))
         {
             if (!settings.Features.TryGetValue(f.Id, out var st) || !st.Managed || !st.HasSavedOriginal) continue;
-            if (st.SavedOriginal is int v) reg.SetDword(f.Path!, f.Name!, v); else reg.Delete(f.Path!, f.Name!);
+            Write(f, st.SavedOriginal);
         }
         broadcaster?.Broadcast();
     }

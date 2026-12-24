@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest</AnalysisLevel>
-    <Version>26.12.23</Version>
+    <Version>26.12.24</Version>
     <Authors>Entity Corporation</Authors>
     <Product>Entity Vertical Taskbar</Product>
   </PropertyGroup>

@@ -39,7 +39,7 @@ public static class FeatureTable
     {
         E("search", GTaskbarItems, "Search", Search, "SearchboxTaskbarMode", 1, C((0, "Hide"), (1, "Icon only"), (2, "Search box"), (3, "Icon and label"))),
         B("taskview", GTaskbarItems, "Task view button", Adv, "ShowTaskViewButton", 1),
-        B("widgets", GTaskbarItems, "Widgets button", Adv, "TaskbarDa", 1, note: "May be blocked by policy or the Store."),
+        B("widgets", GTaskbarItems, "Widgets button", Adv, "TaskbarDa", 1, note: "Windows 11 usually blocks apps from changing this; use Settings > Personalisation > Taskbar."),
         B("copilot", GTaskbarItems, "Copilot button", Adv, "ShowCopilotButton", 1),
         B("chat", GTaskbarItems, "Chat / Teams button", Adv, "TaskbarMn", 0),
 

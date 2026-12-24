@@ -24,7 +24,7 @@ public sealed class GlobalSource(FeatureEngine engine, AppSettings s, FeatureDef
     public string? StatusText => Status switch
     {
         FeatureStatus.Blocked => "Blocked by another taskbar tool",
-        FeatureStatus.Unavailable => "Not available on this Windows build",
+        FeatureStatus.Unavailable => "Windows refused the change. Set it in Windows Settings",
         _ => f.Verified ? null : "Unverified on this build",
     };
     public void Set(bool managed, int value)
@@ -72,9 +72,17 @@ public sealed class FeatureRow : Border
         var available = src.Status == FeatureStatus.Available;
         managed.IsEnabled = available; value.IsEnabled = available && src.Managed;
         managed.Checked += (_, _) => { value.IsEnabled = true; Push(); };
-        managed.Unchecked += (_, _) => { value.IsEnabled = false; src.Set(false, 0); };
+        managed.Unchecked += (_, _) => { value.IsEnabled = false; if (!_loading) src.Set(false, 0); };
         reset.Click += (_, _) => { src.Reset(); _loading = true; managed.IsChecked = false; _loading = false; value.IsEnabled = false; };
-        void Push() { if (!_loading && managed.IsChecked == true) src.Set(true, Read(value, def)); }
+        void Push()
+        {
+            if (_loading || managed.IsChecked != true) return;
+            src.Set(true, Read(value, def));
+            if (src.Status == FeatureStatus.Available) return;
+            _loading = true; managed.IsChecked = false; _loading = false;
+            managed.IsEnabled = value.IsEnabled = false;
+            chip.Text = src.StatusText; chip.Foreground = Brushes.OrangeRed;
+        }
         Wire(value, def, Push);
         Grid.SetColumn(title, 1); Grid.SetColumn(value, 2); Grid.SetColumn(chip, 3); Grid.SetColumn(reset, 4);
         var box = new StackPanel { Orientation = Orientation.Vertical };

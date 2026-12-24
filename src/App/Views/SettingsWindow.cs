@@ -164,10 +164,16 @@ public sealed class SettingsWindow : Window
             var cb = new CheckBox { Content = $"Show {it.Name} in the taskbar tray", IsChecked = it.Promoted, Margin = new Thickness(8, 4, 8, 4) };
             System.Windows.Automation.AutomationProperties.SetName(cb, $"Show {it.Name} in tray");
             var key = it.Key;
-            cb.Click += (_, _) => { TrayIcons.Set(_c.Settings, key, cb.IsChecked == true); _c.Save(); };
+            cb.Click += (_, _) =>
+            {
+                if (TrayIcons.Set(_c.Settings, key, cb.IsChecked == true)) _c.Save();
+                else { cb.IsChecked = cb.IsChecked != true; Refused(); }
+            };
             _page.Children.Add(cb);
         }
     }
+
+    void Refused() => MessageBox.Show(this, "Windows refused this change, so it was not applied.", "Entity Vertical Taskbar", MessageBoxButton.OK, MessageBoxImage.Warning);
 
     void General()
     {
@@ -178,7 +184,7 @@ public sealed class SettingsWindow : Window
             cb.Click += (_, _) => { set(cb.IsChecked == true); Changed(); };
             _page.Children.Add(cb); return cb;
         }
-        Opt("Start with Windows", _c.Settings.Autostart, v => { _c.Settings.Autostart = v; Autostart.Set(v); });
+        Opt("Start with Windows", _c.Settings.Autostart, v => { if (Refusal.Try(() => Autostart.Set(v))) _c.Settings.Autostart = v; else { Refused(); Render(); } });
         Opt("Use custom bars on every monitor (hide the native taskbar)", _c.Settings.CustomEverywhere, v => _c.Settings.CustomEverywhere = v);
         Opt("Put the Windows settings back when Entity exits", _c.Settings.RestoreOnExit, v => _c.Settings.RestoreOnExit = v);
         var nativeText = _c.NativeBlocked ? "Native taskbar position: blocked (see the warning above)" :

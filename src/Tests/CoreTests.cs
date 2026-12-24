@@ -61,6 +61,45 @@ public class EngineTests
         Assert.Equal(FeatureStatus.Unavailable, e.Status(f));
     }
 
+    // Stands in for the Windows UCPD driver, which denies writes to TaskbarDa.
+    sealed class DenyingRegistry : IRegistryStore
+    {
+        public int? Current;
+        public int? GetDword(string p, string n) => Current;
+        public void SetDword(string p, string n, int v) => throw new UnauthorizedAccessException();
+        public void Delete(string p, string n) => throw new UnauthorizedAccessException();
+    }
+
+    [Fact]
+    public void RefusedWrite_DoesNotThrow_ReportsOnce_AndDropsTheSavedChoice()
+    {
+        var s = new AppSettings();
+        var f = FeatureTable.Get("widgets");
+        // What 26.12.23 left on disk after its crash.
+        s.Features[f.Id] = new() { Managed = true, Value = 1, HasSavedOriginal = true };
+        var e = new FeatureEngine(new DenyingRegistry(), s);
+        var refused = 0;
+        e.Refused += _ => refused++;
+        e.ApplyAllManaged();
+        Assert.False(e.Apply(f, 0));
+        Assert.Equal(1, refused);
+        Assert.False(s.Features[f.Id].Managed);
+        Assert.False(s.Features[f.Id].HasSavedOriginal);
+        Assert.Equal(FeatureStatus.Unavailable, e.Status(f));
+    }
+
+    [Fact]
+    public void RefusedRestore_DoesNotThrow()
+    {
+        var s = new AppSettings();
+        s.Features["widgets"] = new() { Managed = true, Value = 1, SavedOriginal = 1, HasSavedOriginal = true };
+        var e = new FeatureEngine(new DenyingRegistry { Current = 0 }, s);
+        e.Suspend();
+        e.RestoreAll();
+        e.RestoreAll(windowsDefault: true);
+        Assert.False(s.Features["widgets"].Managed);
+    }
+
     [Fact]
     public void AbsentUnverifiedValue_IsStillAvailable() =>
         Assert.Equal(FeatureStatus.Available, new FeatureEngine(new FakeRegistry(), new AppSettings()).Status(FeatureTable.Get("widgets")));

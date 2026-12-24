@@ -37,6 +37,10 @@ public partial class App : Application
         if (smoke) _coord.SmokeMonitor = Displays.Enumerate()[^1].Id;
         _coord.SettingsRequested += ShowSettings;
         _coord.ExitRequested += Quit;
+        // Posted, so the message box never blocks inside a write (start-up, registry watcher, settings click).
+        _coord.Engine.Refused += f => Dispatcher.BeginInvoke(() => MessageBox.Show(
+            $"Windows does not let apps change \"{f.Title}\", so it was not applied and Entity no longer manages it. Change it in Settings > Personalisation > Taskbar.",
+            "Entity Vertical Taskbar", MessageBoxButton.OK, MessageBoxImage.Warning));
         _coord.Start();
         BuildTray();
         var hook = new System.Windows.Interop.HwndSource(new("EntityVT.Show") { WindowStyle = unchecked((int)0x80000000) });

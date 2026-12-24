@@ -1,9 +1,9 @@
-; Build: ISCC /DArch=x64 /DAppVersion=26.12.23 /DSourceDir=<publish dir> /DOutDir=<out> EntityVerticalTaskbar.iss
+; Build: ISCC /DArch=x64 /DAppVersion=26.12.24 /DSourceDir=<publish dir> /DOutDir=<out> EntityVerticalTaskbar.iss
 #ifndef Arch
   #define Arch "x64"
 #endif
 #ifndef AppVersion
-  #define AppVersion "26.12.23"
+  #define AppVersion "26.12.24"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\artifacts\publish-" + Arch
@@ -57,11 +57,11 @@ Filename: "{app}\EntityVerticalTaskbar.exe"; Description: "Start Entity Vertical
 [UninstallRun]
 Filename: "{app}\EntityVerticalTaskbar.exe"; Parameters: "--restore"; Flags: runhidden waituntilterminated; RunOnceId: "RestoreTaskbar"
 
-[UninstallDelete]
-Type: filesandordirs; Name: "{localappdata}\EntityVerticalTaskbar"; Check: not KeepSettings
-
 [Code]
-function KeepSettings: Boolean;
+// UninstallSilent only exists while uninstalling; an [UninstallDelete] Check runs during Setup and raised an error there.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
-  Result := UninstallSilent or (MsgBox('Keep your Entity Vertical Taskbar settings?', mbConfirmation, MB_YESNO) = IDYES);
+  if (CurUninstallStep = usPostUninstall) and not UninstallSilent then
+    if MsgBox('Keep your Entity Vertical Taskbar settings?', mbConfirmation, MB_YESNO) = IDNO then
+      DelTree(ExpandConstant('{localappdata}\EntityVerticalTaskbar'), True, True, True);
 end;
